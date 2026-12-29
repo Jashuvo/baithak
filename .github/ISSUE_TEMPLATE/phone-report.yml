@@ -1,0 +1,56 @@
+name: Phone report
+description: How a real call went on your phone
+title: "Phone: "
+labels: ["phone report"]
+body:
+  - type: markdown
+    attributes:
+      value: "Everyone can read this. Please leave out recordings, transcripts and other people's names."
+  - type: input
+    id: phone
+    attributes:
+      label: Phone
+      placeholder: Maker and model
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      placeholder: For example 16, and the maker's own version if it has one
+    validations:
+      required: true
+  - type: input
+    id: baithak
+    attributes:
+      label: Baithak version
+      placeholder: "3.0"
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Calling app
+      placeholder: WhatsApp, Telegram, Messenger, a normal call
+    validations:
+      required: true
+  - type: dropdown
+    id: heard
+    attributes:
+      label: What did Baithak hear?
+      options:
+        - Both sides
+        - Only my side
+        - Only the other side
+        - Nothing
+    validations:
+      required: true
+  - type: textarea
+    id: figures
+    attributes:
+      label: Figures from "How it runs on this phone"
+      description: Optional, in Settings. They hold nothing from a call.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else

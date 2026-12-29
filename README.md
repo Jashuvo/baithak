@@ -55,6 +55,8 @@ Calls, words and notes stay in the app's own storage until you share or delete t
 
 The most useful help is a real call on a phone that isn't on any list yet: which phone and Android version, which app, and whether both sides were heard. Settings › *How it runs on this phone* has figures you can add to an issue. Please never attach a recording or a transcript of other people.
 
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to help, and [SECURITY.md](SECURITY.md) how to report a security hole privately.
+
 ## License
 
 [Apache License 2.0](LICENSE). [NOTICE](NOTICE) names everything Baithak stands on, above all [JemRec](https://github.com/jemcik/jemrec), which worked out how to hear both sides of a call, [scrcpy](https://github.com/Genymobile/scrcpy), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [ONNX Runtime](https://github.com/microsoft/onnxruntime) and [llama.cpp](https://github.com/ggml-org/llama.cpp).
