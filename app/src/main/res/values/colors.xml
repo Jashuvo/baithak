@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- White paper and black ink. -->
+    <color name="ground">#FFFFFF</color><color name="card">#F3F3F0</color><color name="raised">#FFFFFF</color><color name="sunk">#E9E9E5</color>
+    <color name="ink">#141416</color><color name="soft">#5C5D63</color><color name="faint">#CFCFCA</color><color name="hair">#E7E7E3</color>
+    <color name="bad">#C62A1B</color><color name="shade">#66141416</color>
+    <!-- One colour for each person, dark enough to be a thin line on white. The first is the owner's. -->
+    <color name="thread_0">#D99400</color><color name="thread_1">#2E8FE0</color><color name="thread_2">#DB5C97</color><color name="thread_3">#1F9E72</color><color name="thread_4">#E5603F</color><color name="thread_5">#8F6BEB</color><color name="thread_6">#1598A8</color><color name="thread_7">#7A9B1E</color>
+    <!-- The same, dark enough to be read as a word. -->
+    <color name="said_0">#855F00</color><color name="said_1">#0B5CAD</color><color name="said_2">#AD2A6F</color><color name="said_3">#0A7350</color><color name="said_4">#B4351A</color><color name="said_5">#6438C8</color><color name="said_6">#0A6875</color><color name="said_7">#536F0A</color>
+    <color name="icon_ground">#FFC02E</color>
+</resources>

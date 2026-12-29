@@ -1,0 +1,33 @@
+Baithak stands on other people's work.
+
+Speech
+sherpa-onnx, by the k2-fsa project. Apache License 2.0
+ONNX Runtime, by Microsoft. MIT License
+Silero VAD, by the Silero team. MIT License
+GTCRN, the noise cleaner, by Xiaobin Rong. MIT License
+Transcribe 2 Nano, by Cohere. Apache License 2.0. A line that shows where it listens is added after the download, otherwise unchanged but for how its numbers are packed. Downloaded only if you choose it
+Parakeet Redux, by Moondream, made from Parakeet TDT 0.6B by NVIDIA. CC BY 4.0. Marked for quicker reckoning after the download, otherwise unchanged. Downloaded only if you choose it
+Parakeet TDT 110M, by NVIDIA. CC BY 4.0. Downloaded only if you choose it
+Rumble-2-Flash, by Reson8. Apache License 2.0. Downloaded only if you choose it
+
+Who is talking
+Nemotron 3 Diarization, by NVIDIA. OpenMDW License Agreement 1.1. Downloaded only if you choose it
+TitaNet Small, by NVIDIA. Apache License 2.0. Downloaded only if you choose it
+The way the first one is run follows sherpa-onnx, written anew. Apache License 2.0
+
+Summaries
+llama.cpp and ggml, by the ggml authors. MIT License
+Gemma 4 E2B, by Google. Apache License 2.0. Downloaded only if you choose it
+
+Hearing both sides of a call
+The way in was worked out by JemRec, by jemcik, and the start-up of a program outside an app by scrcpy, by Genymobile and Romain Vimont. Both Apache License 2.0. The code here was written anew after them.
+
+Letters
+Google Sans, by Google, cut down to the letters of English and Bangla. SIL Open Font License 1.1, at openfontlicense.org
+
+Pairing
+Conscrypt, by Google. Apache License 2.0
+
+Kotlin, by JetBrains. Apache License 2.0
+
+The Apache License 2.0 is at apache.org/licenses/LICENSE-2.0, and the MIT License at opensource.org/license/mit.

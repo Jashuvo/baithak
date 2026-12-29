@@ -1,0 +1,67 @@
+package com.jubayed.baithak.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.provider.CalendarContract
+import com.jubayed.baithak.R
+import com.jubayed.baithak.app
+import com.jubayed.baithak.core.Owner
+import com.jubayed.baithak.core.Said
+import com.jubayed.baithak.core.Task
+import com.jubayed.baithak.core.When
+import com.jubayed.baithak.data.Call
+import com.jubayed.baithak.data.Job
+import com.jubayed.baithak.data.Source
+import com.jubayed.baithak.data.Stage
+import com.jubayed.baithak.work.Bench
+import com.jubayed.baithak.work.Live
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+/** Words that several pages say the same way. */
+object Tell {
+    fun name(c: Context, call: Call): String = call.name ?: call.people.toSortedMap().values.map { it.substringBefore(' ') }.takeIf { it.isNotEmpty() }?.let { it.take(3).joinToString(", ") } ?: c.getString(when (call.source) { Source.CALL -> R.string.name_call; Source.MIC -> R.string.name_mic; Source.FILE -> R.string.name_file })
+    fun time(c: Context, t: LocalTime): String = if (android.text.format.DateFormat.is24HourFormat(c)) "%d:%02d".format(t.hour, t.minute) else Said.time(t)
+    fun day(c: Context, w: When, today: LocalDate?): String = Said.day(w.date, today) + (w.time?.let { ", " + time(c, it) } ?: "")
+    /** A size as shops say it: 2.5 */
+    fun gb(bytes: Long): String = "%.1f".format(bytes / 1e9)
+    fun up(s: String) = s.replaceFirstChar(Char::uppercase)
+
+    /** When a call was, as short as it can be said in a list: the time today, a day's name this week, else the date. */
+    fun ago(c: Context, call: Call, today: LocalDate): String { val d = call.day; val n = java.time.temporal.ChronoUnit.DAYS.between(d, today); return when { n <= 0L -> time(c, call.info.began.toLocalTime()); n == 1L -> up(Said.day(d, today)); n < 7 -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT_STANDALONE, java.util.Locale.getDefault()); else -> d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + " " + d.dayOfMonth } }
+    /** How far the work on a call is, or null when nobody is at it just now. */
+    fun share(c: Context, call: Call): Float? = (c.applicationContext as com.jubayed.baithak.App).bench.doing?.takeIf { it.call == call.id }?.share
+    /** What a call still waits for, or null when its notes are done. */
+    fun stage(c: Context, call: Call, b: Bench): String? { val d = b.doing?.takeIf { it.call == call.id }; return when {
+        call.trouble == Bench.NO_MODEL -> c.getString(R.string.stage_model)
+        call.stage == Stage.LIVE && call.id == Live.call -> c.getString(R.string.stage_live)
+        call.stage == Stage.LIVE -> c.getString(R.string.stage_reading)
+        call.stage == Stage.WORDS -> d?.let { c.getString(R.string.stage_words_at, (it.share * 100).toInt()) } ?: c.getString(R.string.stage_words)
+        call.stage == Stage.NOTES -> d?.takeIf { it.what == Bench.What.VOICES }?.let { c.getString(R.string.stage_voices, (it.share * 100).toInt()) } ?: d?.takeIf { b.fuller }?.let { c.getString(R.string.fuller_doing, (it.share * 100).toInt()) } ?: c.getString(R.string.stage_notes)
+        call.stage == Stage.EMPTY -> c.getString(R.string.stage_empty)
+        else -> null
+    } }
+    /** What someone in a call is called there; null when nobody can know who is talking. */
+    fun label(c: Context, call: Call, voice: Int): String? = when { call.flat -> null; voice == 0 -> c.getString(R.string.owner_me); call.people[voice] != null -> call.people[voice]; call.voices > 1 -> c.getString(R.string.speaker_n, voice); else -> call.info.them }
+    fun short(c: Context, call: Call, voice: Int): String? = label(c, call, voice)?.let { if (voice in call.people || call.voices <= 1 && voice == 1 && call.name != null) call.info.short(voice) else it }
+
+    fun owner(c: Context, j: Job): String = when (j.task.owner) { Owner.ME -> c.getString(R.string.owner_me); Owner.THEM -> j.task.ownerName ?: j.name?.substringBefore(' ') ?: c.getString(R.string.owner_them); Owner.BOTH -> c.getString(R.string.owner_both); Owner.OTHER -> j.task.ownerName ?: c.getString(R.string.owner_someone) }
+    /** The thread a task hangs on: the owner's, or that of whoever has to do it. */
+    fun hue(j: Job): Int = if (mine(j.task)) 0 else Hue.of(j.task.ownerName ?: j.name, j.call ?: 0)
+    /** By when if [day], whose it is if [who], and from which call if [with]. */
+    fun under(c: Context, j: Job, today: LocalDate, who: Boolean = true, with: Boolean = false, day: Boolean = true): String = listOfNotNull(
+        j.task.due?.let { if (day) up(day(c, it, today)) else it.time?.let { t -> time(c, t) } }, owner(c, j).takeIf { who },
+        j.name?.takeIf { with && !(who && j.task.owner == Owner.THEM && j.task.ownerName == null) }, if (!j.task.agreed) c.getString(R.string.task_asked) else null,
+    ).joinToString("  ·  ")
+    fun late(t: Task, today: LocalDate) = !t.done && t.due != null && t.due!!.date < today
+    fun mine(t: Task) = t.owner == Owner.ME || t.owner == Owner.BOTH
+}
+
+// What leaves the app, and only when it is asked to
+
+fun MainActivity.copy(text: String) { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Baithak", text)); if (android.os.Build.VERSION.SDK_INT < 33) stage.say(getString(R.string.copied)) }
+fun MainActivity.send(text: String) = startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+fun MainActivity.calendar(t: Task) { runCatching { startActivity(Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, t.text.trimEnd('.')).apply { t.due?.let { d -> if (d.time == null) putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true); putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, d.date.atTime(d.time ?: LocalTime.NOON).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()) } }) }.onFailure { stage.say(getString(R.string.no_calendar)) } }

@@ -1,0 +1,12 @@
+build/
+.gradle/
+.kotlin/
+local.properties
+local/
+signing/
+*.apk
+graphify-out/
+app/libs/arm64-v8a/
+app/libs/*.jar
+core/libs/
+__pycache__/

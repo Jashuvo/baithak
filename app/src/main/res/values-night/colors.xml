@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#0F0F11</color><color name="card">#1B1B1E</color><color name="raised">#1F1F23</color><color name="sunk">#29292D</color>
+    <color name="ink">#F3F3F1</color><color name="soft">#A9AAB1</color><color name="faint">#46464C</color><color name="hair">#28282C</color>
+    <color name="bad">#FF8A7A</color><color name="shade">#A6000000</color>
+    <color name="thread_0">#FFC02E</color><color name="thread_1">#8CCBFF</color><color name="thread_2">#FFA8CF</color><color name="thread_3">#7FE0B8</color><color name="thread_4">#FF9F87</color><color name="thread_5">#C9B3FF</color><color name="thread_6">#7ADCE6</color><color name="thread_7">#C6E96B</color>
+    <color name="said_0">#FFC02E</color><color name="said_1">#8CCBFF</color><color name="said_2">#FFA8CF</color><color name="said_3">#7FE0B8</color><color name="said_4">#FF9F87</color><color name="said_5">#C9B3FF</color><color name="said_6">#7ADCE6</color><color name="said_7">#C6E96B</color>
+    <color name="icon_ground">#FFC02E</color>
+</resources>

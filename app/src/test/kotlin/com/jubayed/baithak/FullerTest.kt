@@ -1,0 +1,120 @@
+package com.jubayed.baithak
+
+import android.content.Context
+import android.content.Intent
+import com.jubayed.baithak.core.Engine
+import com.jubayed.baithak.core.Who
+import com.jubayed.baithak.core.brain.Fuller
+import com.jubayed.baithak.core.brain.LlamaServer
+import com.jubayed.baithak.core.speech.Archive
+import com.jubayed.baithak.core.speech.Pack
+import com.jubayed.baithak.data.Models
+import com.jubayed.baithak.data.Source
+import com.jubayed.baithak.data.Stage
+import com.jubayed.baithak.work.CallService
+import com.jubayed.baithak.work.Live
+import com.sun.net.httpserver.HttpServer
+import org.junit.After
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.StandardProtocolFamily
+import java.net.UnixDomainSocketAddress
+import java.nio.channels.Channels
+import java.nio.channels.SocketChannel
+import java.nio.file.Files
+import java.security.MessageDigest
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * From the one tap to fuller notes, with a small real model from a server of the test's own: -Dbaithak.fuller=model.gguf,
+ * and llama.cpp for this computer in -Dbaithak.llama=folder. The server breaks off, as a phone's network does.
+ */
+@RunWith(RobolectricTestRunner::class)
+class FullerTest {
+    // The names of the tests are short: they end up in the path of the socket, which may have 108 letters.
+    private val app get() = RuntimeEnvironment.getApplication() as App
+    private val file = System.getProperty("baithak.fuller")?.let(::File); private val kept = Fuller.pack
+    private lateinit var server: HttpServer; private val asked = ArrayList<String>(); @Volatile private var breaks = 0
+    private fun sum(f: File) = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+
+    @Before fun start() {
+        assumeTrue(file != null); val f = file!!; app.store.forgetEverything(); Live.call = null; shadowOf(app.getSystemService(android.app.ActivityManager::class.java)).setMemoryInfo(android.app.ActivityManager.MemoryInfo().apply { totalMem = 8L shl 30; availMem = 4L shl 30 })
+        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0); server.executor = java.util.concurrent.Executors.newCachedThreadPool()
+        // As the real one does, it sends the asker on to another address first.
+        server.createContext("/get") { x -> synchronized(asked) { asked += "${x.requestHeaders.getFirst("Range")}|${x.requestHeaders.getFirst("User-Agent")}" }; x.responseHeaders.add("Location", "http://127.0.0.1:${server.address.port}/file"); x.sendResponseHeaders(302, -1); x.close() }
+        server.createContext("/file") { x -> val from = x.requestHeaders.getFirst("Range")?.substringAfter('=')?.substringBefore('-')?.toLong() ?: 0; val left = f.length() - from
+            x.sendResponseHeaders(if (from > 0) 206 else 200, left); try { f.inputStream().use { i -> i.skip(from); val b = ByteArray(1 shl 16); var n = 0L; val stop = if (breaks-- > 0) left / 3 else Long.MAX_VALUE; while (n < stop) { val k = i.read(b); if (k < 0) break; x.responseBody.write(b, 0, k); n += k } } } catch (_: Exception) { }; x.close() }
+        server.start(); Fuller.pack = pack(sum(f))
+        // What Android unpacks from the app, for this computer.
+        val home = File(System.getProperty("baithak.llama")!!); val lib = File(app.cacheDir, "lib").apply { mkdirs() }; home.listFiles()!!.forEach { val to = File(lib, if (it.name == "llama-server") "libllama_server.so" else it.name); if (!to.exists()) Files.createSymbolicLink(to.toPath(), it.toPath()) }; app.applicationInfo.nativeLibraryDir = lib.path
+        app.bench.wire = { s -> object : LlamaServer.Wire { private val c = SocketChannel.open(StandardProtocolFamily.UNIX).apply { connect(UnixDomainSocketAddress.of(s.path)) }; override val input = Channels.newInputStream(c); override val output = Channels.newOutputStream(c); override fun close() = c.close() } }
+    }
+    @After fun stop() { Live.call = null; if (::server.isInitialized) server.stop(0); Fuller.pack = kept; app.bench.rest() }
+    private fun pack(sha: String) = Pack("fuller-test", 0, listOf(Archive("http://127.0.0.1:${server.address.port}/get", file!!.length(), sha, null, listOf("small.gguf"))))
+
+    private fun call(name: String): Long {
+        val s = app.store; val c = s.begin(System.currentTimeMillis() - 3_600_000, Source.CALL, app = "com.whatsapp", name = name); var t = 1_000L
+        File(System.getProperty("baithak.root")!!, "testdata/meetings/release-call.tsv").readLines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach { l -> val (who, said) = l.split('\t'); val len = 400L + said.length * 65; s.add(c.id, if (who == "me") Who.ME else Who.THEM, t, t + len); s.words(s.nextWordless(c.id)!!.id, said.removePrefix("+")); t += len + 700 }
+        s.length(c.id, t); s.notes(c.id, Engine(s.call(c.id)!!.info).notes(s.transcript(c.id), emptyList())); s.voices(c.id, 1); return c.id
+    }
+    private fun wait(what: String, most: Int = 90, until: () -> Boolean) { val t = System.nanoTime(); while (!until()) { shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(20); assertTrue(System.nanoTime() - t < most * 1_000_000_000L, "waited too long for: $what (${app.bench.models.fetch}, ${app.bench.doing})") } }
+
+    /** The tap, a network that breaks twice, a call in between, the file whole, and the latest calls told anew without losing a tick. */
+    @Test fun oneTap() {
+        val id = call("Leo Martin"); val tick = app.store.tasks(id).first(); app.store.done(tick.id, true); val before = app.store.tasks(id).map { it.task.text }; breaks = 2; val m = app.bench.models; assertNull(m.brain)
+        CallService.fetch(app, m.packs(Fuller.pack.id)); assertEquals("fuller-test", app.prefs.getting); val s = Robolectric.buildService(CallService::class.java, Intent(CallService.FETCH)).create(); s.startCommand(0, 1)
+        var most = 0f; wait("the download") { (m.fetch as? Models.Fetch.Going)?.let { assertTrue(it.fuller); most = maxOf(most, it.share) }; m.hasFuller }
+        assertTrue(most > .3f, "$most"); assertEquals(sum(file!!), sum(m.brain!!)); println("asked: $asked"); assertTrue(asked.size >= 3 && asked.drop(1).all { it.startsWith("bytes=") }, "$asked"); assertTrue(asked.all { it.endsWith("|Baithak") })
+        var worked = false; wait("the notes", 200) { if (app.bench.fuller) worked = true; worked && app.store.call(id)!!.stage == Stage.READY && !app.bench.busy }
+        assertNull(app.prefs.getting); val n = app.store.notes(id)!!; println("written by ${n.by}: ${n.title} / ${n.overview.map { it.text }}"); assertTrue(app.store.tasks(id).any { it.task.done }, "the tick is lost"); assertTrue(before.isNotEmpty() && app.store.tasks(id).isNotEmpty())
+        app.bench.models.removeBrain(); assertNull(m.brain)
+    }
+
+    /** Someone who has the model of version 2.1 keeps it until the better one is here; then it goes, and the latest calls are told anew. */
+    @Test fun better() {
+        val m = app.bench.models; val old = File(m.root, Fuller.WAS + "/" + Fuller.WAS_FILE).apply { parentFile.mkdirs() }; Files.createLink(old.toPath(), file!!.toPath()); val id = call("Leo Martin"); app.store.notes(id, app.store.notes(id)!!.copy(by = Fuller.WAS_FILE.removeSuffix(".gguf"))); assertTrue(app.store.notes(id)!!.told)
+        assertTrue(m.older && m.canFuller && m.offers); assertEquals(Fuller.WAS_TITLE, m.brainName); assertEquals(old, m.brain)
+        // A download of the old one that was cut off by the update goes on as one of the new.
+        assertEquals(listOf(Fuller.pack), m.packs(Fuller.WAS)); app.prefs.getting = Fuller.WAS; Robolectric.buildService(CallService::class.java, Intent(CallService.FETCH)).create().startCommand(0, 1)
+        wait("the download") { m.hasFuller }; wait("the old one going") { !old.exists() }; assertFalse(m.older || m.offers); assertEquals(Fuller.TITLE, m.brainName)
+        var worked = false; wait("the notes", 200) { if (app.bench.fuller) worked = true; worked && app.store.call(id)!!.stage == Stage.READY && !app.bench.busy }; assertFalse(app.store.notes(id)!!.by.startsWith("Qwen"))
+    }
+
+    /** With the very model that the app offers, already on the phone: -Dbaithak.real=gemma-4-E2B_q4_0-it.gguf. Its notes go all the way to the page. */
+    @Test fun real() {
+        val g = System.getProperty("baithak.real")?.let(::File); assumeTrue(g != null); Fuller.pack = kept; val m = app.bench.models; val to = File(m.root, kept.id + "/" + kept.files.single()).apply { parentFile.mkdirs() }; Files.createSymbolicLink(to.toPath(), g!!.toPath())
+        assertEquals(kept.bytes, g.length()); assertTrue(m.hasFuller); val id = call("Nadia Rahman"); app.store.tasks(id).forEach { println("  rules [${it.task.owner}] ${it.task.text} <${it.task.due?.date} ${it.task.due?.said}> ${it.task.agreed} ${it.task.from}") }; app.bench.fullerNow(); wait("the notes", 280) { app.store.notes(id)!!.told && app.store.call(id)!!.stage == Stage.READY }
+        val n = app.store.notes(id)!!; println(n.by + ": " + n.title); println("GIST " + app.store.call(id)!!.gist); n.overview.forEach { println("  ~ " + it.text) }; app.store.tasks(id).forEach { println("  [${it.task.owner}] ${it.task.text} <${it.task.due?.date}>") }; n.chapters.forEach { println("  # ${it.title}: ${it.points.size}") }
+        assertTrue(n.overview.size > 2 && n.chapters.size > 2 && app.store.tasks(id).any { "runbook" in it.task.text }); System.getProperty("baithak.told")?.let { p -> File(p).writeText(com.jubayed.baithak.core.Saved.write(n) + "\n" + app.store.tasks(id).joinToString("\n") { it.task.run { listOf(owner, ownerName ?: "", text, due?.let(com.jubayed.baithak.core.Saved::day) ?: "", agreed, from.joinToString(",")).joinToString("\t") } }) }
+        println("PACE " + app.pace.last(com.jubayed.baithak.data.Pace.Of.TOLD) + " s, " + app.pace.last(com.jubayed.baithak.data.Pace.Of.BRAIN) + " MB")
+    }
+
+    /** While a call goes on, the download steps aside, and no fuller summary is written; both go on by themselves after it. */
+    @Test fun callFirst() {
+        val id = call("Nadia"); val m = app.bench.models; val live = app.store.begin(System.currentTimeMillis(), Source.CALL, app = "com.whatsapp", name = "Leo"); Live.call = live.id; val t = Thread { m.fetch(listOf(Fuller.pack)) }.apply { start() }
+        wait("the pause") { (m.fetch as? Models.Fetch.Going)?.waits == R.string.fetch_call }; Thread.sleep(600); assertTrue(asked.isEmpty(), "$asked"); Live.call = null; app.store.forget(live.id)
+        wait("the download") { m.hasFuller }; t.join(5_000)
+        val other = app.store.begin(System.currentTimeMillis(), Source.CALL, app = "com.whatsapp", name = "Leo"); Live.call = other.id; app.bench.fullerNow(); Thread.sleep(2_500); assertFalse(app.bench.fuller); assertEquals(Stage.NOTES, app.store.call(id)!!.stage); assertTrue(app.store.notes(id) != null, "the notes that were there can still be read")
+        Live.call = null; app.store.forget(other.id); app.bench.wake(); var worked = false; wait("the notes", 200) { if (app.bench.fuller) worked = true; worked && app.store.call(id)!!.stage == Stage.READY }
+    }
+
+    /** A file that is not the one that was promised is thrown away, and said so. */
+    @Test fun wrongFile() { val m = app.bench.models; Fuller.pack = pack("0".repeat(64)); assertFalse(m.fetch(listOf(Fuller.pack))); assertTrue((m.fetch as Models.Fetch.Stopped).fuller); assertNull(m.brain); assertTrue(File(app.cacheDir, "part").listFiles().orEmpty().isEmpty()) }
+
+    /** Android stopped the app in the middle: when the service comes back without a word, the download goes on. */
+    @Test fun goesOn() {
+        val m = app.bench.models; breaks = 1; app.prefs.getting = Fuller.pack.id; File(app.cacheDir, "part").mkdirs(); File(app.cacheDir, "part/fuller-test-0").writeBytes(file!!.readBytes().copyOf(5_000_000))
+        Robolectric.buildService(CallService::class.java).create().get().onStartCommand(null, 0, 1); wait("the download") { m.hasFuller }; assertTrue(asked.first().startsWith("bytes=5000000-"), "$asked"); assertEquals(sum(file), sum(m.brain!!)); wait("the end") { app.prefs.getting == null }
+    }
+}

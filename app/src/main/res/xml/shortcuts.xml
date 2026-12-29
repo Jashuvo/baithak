@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="mic" android:enabled="true" android:icon="@drawable/ic_mic" android:shortcutShortLabel="@string/short_mic" android:shortcutLongLabel="@string/add_mic">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.jubayed.baithak" android:targetClass="com.jubayed.baithak.ui.MainActivity"><extra android:name="mic" android:value="true" /></intent>
+    </shortcut>
+    <shortcut android:shortcutId="todo" android:enabled="true" android:icon="@drawable/ic_todo" android:shortcutShortLabel="@string/tab_todo" android:shortcutLongLabel="@string/tab_todo">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.jubayed.baithak" android:targetClass="com.jubayed.baithak.ui.MainActivity"><extra android:name="todo" android:value="true" /></intent>
+    </shortcut>
+</shortcuts>

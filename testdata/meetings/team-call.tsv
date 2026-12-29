@@ -1,0 +1,25 @@
+# A made-up group call of five: the owner and four others. "me" or the voice's number, then what was said.
+1	Good morning everyone. Can you all hear me?
+me	Yes, I can hear you.
+2	Morning. This is Priya, I have Tanvir here with me as well.
+3	Hello everyone.
+1	Great. So let's start with the payment gateway. Priya, where are we?
+2	The integration is done, but the refund flow is still failing in staging. The bank changed their certificate on Sunday.
+1	Okay. Can you send me the error logs today?
+2	Sure, I will send the logs by five.
+4	Sorry, I joined late. This is Farhan from the bank side. The new certificate was uploaded on Sunday, and the old one expires on Thursday.
+1	Thanks, Farhan. Tanvir, can you update the certificate on our servers?
+3	Yes, I can do that tomorrow morning.
+1	Perfect. And what about the mobile app?
+me	The Android build is ready. I will upload it to the test track tonight.
+4	Will the app support the new card type? We have about 12,000 customers waiting for it.
+me	I'm not sure. I need to check with the design team.
+1	Sami, please find out by Wednesday, because the bank wants to announce it on January 5th.
+me	Okay, I will ask them.
+2	One risk I want to mention. If the refund flow is not fixed by Friday, we should not go live on Monday.
+1	I agree. Let's move the launch to January 11th then.
+4	That works for us. The marketing budget is $8,000 and it is already approved.
+1	Good. So we agreed, the launch is on January 11th. Anything else?
+3	Who is going to train the support team?
+1	I don't know yet. Let me think about it.
+2	Nothing else from my side. Bye.

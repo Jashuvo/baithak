@@ -1,0 +1,39 @@
+Baithak
+Copyright 2026 Jashuvo
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+Baithak is not made by, connected with or endorsed by WhatsApp, Telegram, Messenger, Google or any other app or
+company named in it. Their names belong to them, and stand here only to say what Baithak works beside.
+
+Code written after other people's work
+  app/…/ear/Shell.kt           after Workarounds and FakeContext of scrcpy. Copyright 2018 Genymobile,
+                               Copyright 2018-2026 Romain Vimont. Apache License 2.0. github.com/Genymobile/scrcpy
+  app/…/ear/Sides.kt, Ear.kt   the way to hear both sides of a call was worked out by JemRec.
+                               Copyright 2026 Yevhen Yemchynskyi. Apache License 2.0. github.com/jemcik/jemrec
+  core/…/voice/Talkers.kt      after nemotron-diarization.cc of sherpa-onnx. Copyright Xiaomi Corporation and
+                               Pingfeng Luo. Apache License 2.0. github.com/k2-fsa/sherpa-onnx
+  All of it was written anew in Kotlin and changed on the way.
+
+In this repository, and in the app
+  app/src/main/assets/silero_vad.onnx   Silero VAD. Copyright 2020-present Silero Team. MIT, licenses/silero-vad.txt
+  app/src/main/assets/gtcrn.onnx        GTCRN. Copyright 2024 Rong Xiaobin. MIT, licenses/gtcrn.txt
+  app/src/main/assets/type/sans.ttf     Google Sans, cut down to the letters of English and Bangla. Copyright 2025 The
+                                        Google Sans Project Authors. SIL Open Font License 1.1, licenses/google-sans-OFL.txt
+
+In the app, fetched by tools/libs.sh and by Gradle, not in this repository
+  sherpa-onnx 2.0.4        Copyright Xiaomi Corporation and the k2-fsa authors. Apache License 2.0
+  ONNX Runtime 1.28        Copyright Microsoft Corporation. MIT, licenses/onnxruntime.txt, and what it holds itself:
+                           licenses/onnxruntime-third-party.txt. The library with its Java half asks for release 1.28.2
+                           instead of 1.28.0 (tools/ortver.py); nothing else is changed.
+  llama.cpp b12939         Copyright 2023-2026 The ggml authors. MIT, licenses/llama.cpp.txt. Stripped of symbols.
+  Conscrypt 2.10.0         Copyright 2016 The Android Open Source Project. Apache License 2.0, licenses/conscrypt-NOTICE.txt
+  Kotlin 2.4.21            Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors. Apache License 2.0
+
+Fetched by the app, from their makers, only when the owner chooses them
+  Transcribe 2 Nano, Cohere (Apache License 2.0). Parakeet Redux, Moondream, made from Parakeet TDT 0.6B, NVIDIA
+  (CC BY 4.0). Parakeet TDT 110M, NVIDIA (CC BY 4.0). Rumble-2-Flash, Reson8 (Apache License 2.0). Nemotron 3
+  Diarization, NVIDIA (OpenMDW License Agreement 1.1). TitaNet Small, NVIDIA (Apache License 2.0). Gemma 4 E2B, Google
+  (Apache License 2.0). app/src/main/assets/NOTICE.txt says what the app changes in them after the download.
+
+The Apache License 2.0 is the text in LICENSE.

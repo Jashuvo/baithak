@@ -1,0 +1,39 @@
+# English call, fictional people. me = phone's owner (Tanvir), them = Nadia. "+" at the start of the text = talks over the end of the line before.
+them	Hi Tanvir, can you hear me okay?
+me	Yes, I can hear you. Hi Nadia.
+them	Great. So let's go through the release for this weekend. First the payment service, where are we with that?
+me	The build passed last night. All the tests are green, but the staging deployment is still pending because the database migration takes about forty minutes.
+them	Forty minutes is too long for the production window. Our window is only two hours.
+me	+Yeah, I know. I think we can split the migration into two steps and run the first one on Thursday.
+them	That makes sense. So we agreed, the first step runs on Thursday and the second one on Saturday night.
+me	Okay. I will write the runbook for both steps and send it to you by Wednesday.
+them	Perfect. Can you also check why the login page was slow yesterday? We got three complaints from customers.
+me	Sure, I will look at the logs today.
+them	Thanks. The other thing is the certificate for the mobile gateway. It expires on January the fifth.
+me	Who is renewing that? Is it our team or the security team?
+them	I am not sure actually. I will ask Farhan and let you know tomorrow.
+me	Okay, please do, because the last time it expired we were down for six hours.
+them	Yes, I remember that. That was a terrible day.
+me	What about the budget for the new servers? Did finance approve it?
+them	Finance approved eighteen thousand dollars, not the full twenty five thousand we asked for.
+me	Hmm. Then we should go with the smaller option, four servers instead of six.
+them	I agree. Let's go with four servers for now and review it in March.
+me	Fine. Can you send me the approval email so I can place the order?
+them	Yes, I will forward it right after this call.
+me	One more thing. Could someone from your side join the rollback test on Friday morning?
+them	No, sorry, Friday does not work for us. Everybody is at the workshop.
+me	Then let's do the rollback test on Thursday afternoon at three.
+them	Thursday at three works. I will tell the team.
+me	Good. And the client demo, is it still on Monday?
+them	Actually no, they moved it to Tuesday at eleven. They want to see the new dashboard, so please prepare the demo data.
+me	Tuesday at eleven, okay. I will prepare the demo data on Monday.
+them	One risk I want to mention. If the migration fails on Saturday, we do not have a second window until the tenth of January.
+me	Right. So we need a clear rollback plan before Saturday. I will add it to the runbook.
+them	Great. Does the dashboard support Bangla numbers yet?
+me	Not yet. I don't know when that will be ready.
+them	Okay. Let's not promise it to the client then.
+me	Agreed.
+them	I think that is everything from my side. Anything else?
+me	No, that's all. Thanks Nadia.
+them	Thank you. Talk to you on Thursday. Bye.
+me	Bye.
