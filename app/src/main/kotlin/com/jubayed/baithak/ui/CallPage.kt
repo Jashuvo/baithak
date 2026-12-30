@@ -150,7 +150,7 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
             val offer = { t: Int -> out += Cell("fuller", "fuller", t, make = { AskCard(it) }) { v -> (v as AskCard).apply { pad(12, t, 12, 0) }.show(R.drawable.ic_spark, s(R.string.set_brain), s(R.string.fuller_text, Tell.gb(com.jubayed.baithak.core.brain.Fuller.pack.bytes)), s(R.string.fuller_get)) { getFuller(act) } }; Unit }
             // Rules can follow a short call. A long one they only skim, so the way to better notes comes first there.
             if (need && c.ms > 480_000) offer(18)
-            if (all) topics(out, n, x)
+            if (all) { guide(out, n); topics(out, n, x) }
             if (all) lines(out, R.string.call_decided, "d", n.decisions.filter { it.text.trim() != c.gist }, x)
             val jobs = x.jobs.filter { all || voice(it.task) == only || only == 0 && it.task.owner == Owner.BOTH }; val mine = jobs.filter { Tell.mine(it.task) }; val theirs = jobs.filterNot { Tell.mine(it.task) }
             if (x.stage == null || jobs.isNotEmpty()) if (all || only == 0) { head(out, "h-mine", s(R.string.for_you), mine.count { !it.task.done }); tasks(out, mine, "task", today, false); if (all) out += Cell("plus", "plus", 0, make = { v -> v.line(12, 0, 24, 0) { minimumHeight = dp(50); press(); put(v.box { lay(v.picture(R.drawable.ic_add, look.soft), 22, 22, Gravity.CENTER) }, 48, 48); put(v.words(s(R.string.task_add), Type.BODY, look.soft), 0, FIT, 1f, l = 4) } }) { v -> v.tap("Button") { addTask() } } }
@@ -173,14 +173,26 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
         if (all && n != null) out += Cell("foot", "foot", 0, make = { v -> v.words(s(R.string.notes_foot), Type.SMALL, look.soft).pad(24, 32, 24, 12) })
         if (n == null && x.stage == null) out += Cell("foot", "none", 0, make = { v -> v.words(s(R.string.stage_empty), Type.BODY, look.soft).pad(24, 28, 24, 8) })
     }
+    /** How something is done, as it was shown in the call: a document to work from, so all of it stands open, in the order somebody needs it. */
+    private fun guide(out: ArrayList<Cell>, n: CallNotes) {
+        if (n.tools.isNotEmpty()) { head(out, "h-tools", s(R.string.call_tools)); out += Cell("tools", "tools", n.tools, make = { ToolCard(it) }) { v -> (v as ToolCard).show(n.tools, { hear(it.from) }) { act.copy(it) } } }
+        if (n.needs.isNotEmpty()) { head(out, "h-needs", s(R.string.call_needs)); n.needs.forEachIndexed { i, l -> out += Cell("needs", "n$i", l, make = { PlainRow(it) }) { v -> (v as PlainRow).show(l.text); v.tap { hear(l) } } } }
+        if (n.steps.isNotEmpty()) {
+            head(out, "h-steps", s(R.string.call_steps), n.steps.size)
+            // The whole on one look first: what there is to do, in order. A tap goes to that step.
+            if (n.steps.size > 4) out += Cell("plan", "plan", n.steps.map { it.title }, make = { PlanCard(it) }) { v -> (v as PlanCard).show(n.steps.map { it.title }) { i -> val k = flow.index("s$i"); if (k >= 0) flow.bring(k, flow.stickAt + dp(60)) } }
+            for ((k, t) in n.steps.withIndex()) out += Cell("step", "s$k", listOf(t, k), make = { StepCard(it) }) { v -> (v as StepCard).show(k + 1, t, ::hear) { act.copy(it) } }
+        }
+        if (n.troubles.isNotEmpty()) { head(out, "h-troubles", s(R.string.call_troubles)); n.troubles.forEachIndexed { i, t -> out += Cell("trouble", "x$i", t, make = { TroubleCard(it) }) { v -> (v as TroubleCard).show(t) { hear(t.from) } } } }
+    }
     private fun lines(out: ArrayList<Cell>, title: Int, id: String, of: List<Line>, x: Read) { val l = of.filter { only == -1 || by(it) == only }; if (l.isEmpty()) return; head(out, "h-$id", s(title)); l.forEachIndexed { i, a -> out += note(a, "$id$i", x) } }
     /** Which topics show their points. A short list stands open; of a long one the results come first, and a tap opens the rest. */
     private var open: Set<Int>? = null
     /** The main things, each with what came of it. This is what most calls are opened for, so it stands above everything that was only picked out. */
     private fun topics(out: ArrayList<Cell>, n: CallNotes, x: Read) {
         val l = n.topics.ifEmpty { n.chapters.filter { it.points.isNotEmpty() }.map { com.jubayed.baithak.core.Topic(it.title, "", it.points, it.toMs - it.fromMs) } }; if (l.isEmpty()) return
-        val wide = l.all { it.result.isEmpty() } || l.size <= 3; val on = open ?: if (wide) l.indices.toSet() else emptySet(); val any = on.size == l.size
-        out += Cell("topics", "h-topics", listOf(l.size, x.stage != null, any), make = { v -> v.line(0, 0, 12, 0) { gravity = Gravity.BOTTOM; if (large) orientation = LinearLayout.VERTICAL; if (large) put(Head(v), FILL) else put(Head(v), 0, FIT, 1f); put(v.words("", Type.LABEL, look.soft).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = dp(44); pad(12, 0); press(null, 14, give = .04f) }, l = if (large) 12 else 0) } }) { v -> v as LinearLayout; (v.getChildAt(0) as Head).show(s(if (x.stage != null) R.string.call_main_sofar else R.string.call_main), l.size); (v.getChildAt(1) as TextView).apply { say(s(if (any) R.string.topics_shut else R.string.topics_open)); tap("Button") { open = if (any) emptySet() else l.indices.toSet(); draw() } } }
+        val wide = l.all { it.result.isEmpty() } || l.size <= 3 || n.steps.isNotEmpty(); val on = open ?: if (wide) l.indices.toSet() else emptySet(); val any = on.size == l.size
+        out += Cell("topics", "h-topics", listOf(l.size, x.stage != null, any), make = { v -> v.line(0, 0, 12, 0) { gravity = Gravity.BOTTOM; if (large) orientation = LinearLayout.VERTICAL; if (large) put(Head(v), FILL) else put(Head(v), 0, FIT, 1f); put(v.words("", Type.LABEL, look.soft).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = dp(44); pad(12, 0); press(null, 14, give = .04f) }, l = if (large) 12 else 0) } }) { v -> v as LinearLayout; (v.getChildAt(0) as Head).show(s(if (x.stage != null) R.string.call_main_sofar else if (n.steps.isNotEmpty()) R.string.call_also else R.string.call_main), l.size); (v.getChildAt(1) as TextView).apply { say(s(if (any) R.string.topics_shut else R.string.topics_open)); tap("Button") { open = if (any) emptySet() else l.indices.toSet(); draw() } } }
         for ((k, t) in l.withIndex()) out += Cell("topic", "t$k", listOf(t, k in on, k), make = { TopicCard(it) }) { v -> (v as TopicCard).show(k + 1, t, k in on, { open = if (k in on) on - k else on + k; draw() }) { hear(it) } }
     }
     private fun tasks(out: ArrayList<Cell>, jobs: List<Job>, kind: String, today: LocalDate, old: Boolean, who: Boolean = old) = jobs.forEach { j -> val v = if (old) Tell.hue(j) else hue(voice(j.task)); out += Cell("job", kind to j.id, listOf(j, today, v, who), make = { TaskRow(it) }) { w -> (w as TaskRow).apply { show(j, today, v, who = who && !Tell.mine(j.task)); ticked = { a, on -> tickTask(act, a, on) }; val sheet = { a: Job -> taskSheet(act, a, if (old || a.task.from.isEmpty()) null else ({ hear(a.task.from) })) }; open = { sheet(it) }; held = { sheet(it) } } } }
@@ -362,6 +374,75 @@ class TopicCard(c: Context) : FrameLayout(c) {
         card.press(round(look.card, px(24)), 24, give = .012f); card.tap("Button") { flip() }; card.contentDescription = listOf("$n", t.title, t.result).filter { it.isNotEmpty() }.joinToString(". ")
     }
 }
+/** What was between ` marks stands in typewriter letters, so that a command or an address can be told letter by letter. */
+fun coded(c: Context, s: String): CharSequence {
+    if ('`' !in s) return s; val out = android.text.SpannableStringBuilder(); var on = false
+    for ((i, p) in s.split('`').withIndex()) { val a = out.length; out.append(p); on = i % 2 == 1; if (on && p.isNotEmpty()) { out.setSpan(Typed(c.look.ink.at(.07f)), a, out.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) } }
+    return out
+}
+/** Typewriter letters on a faint ground, in the size that sits well beside the others. */
+class Typed(private val ground: Int) : android.text.style.MetricAffectingSpan() {
+    override fun updateDrawState(p: android.text.TextPaint) { updateMeasureState(p); p.bgColor = ground }
+    override fun updateMeasureState(p: android.text.TextPaint) { p.typeface = android.graphics.Typeface.MONOSPACE; p.textSize *= .9f; p.letterSpacing = 0f }
+}
+/** The first thing between ` marks, to be copied with a long press. */
+private val TICKED = Regex("`([^`]+)`")
+fun typedIn(s: String): String? = TICKED.findAll(s).map { it.groupValues[1] }.maxByOrNull { it.length }
+
+/** A line of the notes with nothing beside it but its mark. */
+class PlainRow(c: Context) : LinearLayout(c) {
+    private val look = c.look; private val text = c.words("")
+    init { gravity = Gravity.TOP; pad(24, 8, 24, 8); press(); put(View(c).apply { background = round(look.soft, px(3)) }, 5, 5, t = 10, r = 14); put(text, 0, FIT, 1f, t = 1) }
+    fun show(s: String) { text.text = coded(context, s) }
+}
+
+/** One step of the work: its actions one below the other, and in another colour what to watch out for. */
+class StepCard(c: Context) : FrameLayout(c) {
+    private val look = c.look; private lateinit var number: TextView; private lateinit var title: TextView; private lateinit var does: LinearLayout
+    private val card: LinearLayout = c.column(18, 18, 12, 14) { background = round(look.card, px(24))
+        put(c.line { gravity = Gravity.TOP; number = put(c.words("", Type.LABEL, look.ground).apply { gravity = Gravity.CENTER; minWidth = dp(26); minHeight = dp(26); background = round(look.ink, px(13)); pad(6, 0, 6, 0) }, r = 12); title = put(c.words("", Type.NAME).heading(), 0, FIT, 1f, t = 2, r = 8) }, FILL)
+        does = put(c.column { }, FILL, t = 8) }
+    init { pad(12, 5, 12, 5); lay(card, FILL, FIT) }
+    fun show(n: Int, t: com.jubayed.baithak.core.Step, hear: (Line) -> Unit, copy: (String) -> Unit) {
+        number.say("$n"); number.contentDescription = context.getString(R.string.step_n, n); title.text = coded(context, t.title); does.removeAllViews()
+        fun row(l: Line, mark: View, w: Int, warn: Boolean) = does.put(context.line { gravity = Gravity.TOP; pad(2, 6, 8, 6); press(null, 12, give = .01f); put(mark, w, FIT, t = if (warn) 2 else 0, r = 10); put(context.words("", Type.BODY, if (warn) look.ink.at(.86f) else look.ink).apply { text = coded(context, l.text) }, 0, FIT, 1f); tap("Button") { hear(l) }; typedIn(l.text)?.let { x -> hold { copy(x) } } }, FILL)
+        t.does.forEachIndexed { i, l -> row(l, context.words("${i + 1}", Type.TINY, look.soft).apply { gravity = Gravity.END; pad(0, 3, 0, 0) }, 26, false) }
+        for (l in t.mind) row(l, context.box { lay(context.picture(R.drawable.ic_warn, look.bad), 18, 18, Gravity.END or Gravity.TOP) }, 26, true)
+    }
+}
+
+/** All steps by name, to see the way before going it. */
+class PlanCard(c: Context) : FrameLayout(c) {
+    private val look = c.look; private val list: LinearLayout = c.column(8, 10, 8, 10) { background = round(look.card, px(24)) }
+    init { pad(12, 5, 12, 5); lay(list, FILL, FIT) }
+    fun show(l: List<String>, go: (Int) -> Unit) { list.removeAllViews(); l.forEachIndexed { i, t -> list.put(context.line { gravity = Gravity.TOP; pad(10, 7, 10, 7); press(null, 12, give = .01f); put(context.words("${i + 1}", Type.LABEL, look.soft).apply { minWidth = dp(26) }, r = 4, t = 1); put(context.words(t.replace("`", "")), 0, FIT, 1f); tap("Button") { go(i) } }, FILL) } }
+}
+
+/** What was used and where it is: the name, the address in typewriter letters, and what for. */
+class ToolCard(c: Context) : FrameLayout(c) {
+    private val look = c.look; private val list: LinearLayout = c.column(8, 8, 8, 8) { background = round(look.card, px(24)) }
+    init { pad(12, 5, 12, 5); lay(list, FILL, FIT) }
+    fun show(l: List<com.jubayed.baithak.core.Tool>, hear: (com.jubayed.baithak.core.Tool) -> Unit, copy: (String) -> Unit) {
+        list.removeAllViews()
+        for ((i, t) in l.withIndex()) {
+            if (i > 0) list.put(View(context).apply { setBackgroundColor(look.ink.at(.08f)) }, FILL, 1, l = 12, r = 12)
+            val typed = t.where.any { it == '.' || it == '/' } && ' ' !in t.where.trim('`'); val bare = '.' in t.name && ' ' !in t.name
+            list.put(context.column(12, 10, 12, 10) { press(null, 14, give = .01f); put(context.words("", Type.STRONG).apply { text = if (bare) coded(context, "`${t.name}`") else t.name.replace("`", "") }, FILL)
+                if (t.where.isNotEmpty()) put(context.words("", Type.BODY, look.ink.at(.86f)).apply { text = coded(context, if (typed) "`${t.where.trim('`')}`" else t.where) }, FILL, t = 3)
+                if (t.use.isNotEmpty()) put(context.words("", Type.SMALL, look.soft).apply { text = coded(context, t.use) }, FILL, t = 3)
+                tap("Button") { hear(t) }; val x = if (typed) t.where.trim('`') else typedIn(t.where) ?: if (bare) t.name else null; if (x != null) hold { copy(x) } }, FILL)
+        }
+    }
+}
+
+/** What can go wrong, and what to do then. */
+class TroubleCard(c: Context) : FrameLayout(c) {
+    private val look = c.look; private lateinit var sees: TextView; private lateinit var does: TextView
+    private val card: LinearLayout = c.line(18, 16, 18, 16) { gravity = Gravity.TOP; put(c.picture(R.drawable.ic_warn, look.bad), 20, 20, t = 1, r = 12); put(c.column { sees = put(c.words("", Type.STRONG), FILL); does = put(c.words(""), FILL, t = 4) }, 0, FIT, 1f) }
+    init { pad(12, 5, 12, 5); lay(card, FILL, FIT) }
+    fun show(t: com.jubayed.baithak.core.Trouble, hear: () -> Unit) { sees.text = coded(context, t.sees); does.text = coded(context, t.does); card.press(round(look.card, px(24)), 24, give = .012f); card.tap("Button") { hear() } }
+}
+
 /** "Leo: the tests are green", with the name in heavier letters. */
 fun named(c: Context, who: String?, s: CharSequence): CharSequence { if (who == null) return s; val t = android.text.SpannableStringBuilder("$who: ").append(s); t.setSpan(Bold(c), 0, who.length + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE); return t }
 

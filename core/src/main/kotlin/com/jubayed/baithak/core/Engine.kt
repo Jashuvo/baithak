@@ -18,7 +18,7 @@ class Engine(private val info: CallInfo) {
 
     fun notes(transcript: List<Utterance>, marks: List<Long> = emptyList(), jots: List<String> = emptyList()): CallNotes {
         val sentences = ArrayList<Sentence>()
-        for ((u, t) in Text.spoken(transcript)) sentences += Sentence(u, t, sentences.size)
+        for ((u, t) in Text.spoken(transcript)) sentences += Sentence(u, Typed.on(t), sentences.size)
         if (sentences.isEmpty()) return CallNotes(title(emptyList()), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         val topics = Topics(sentences, names)
         val talk = Talk(sentences, topics)
@@ -184,9 +184,12 @@ class Engine(private val info: CallInfo) {
         /** The day in [what], or failing that in the whole sentence. */
         private fun whenOf(s: Sentence, what: String): When? = dates.first(what) ?: SOON.find(s.text)?.let { When(info.began.toLocalDate(), null, it.value, it.range) } ?: dates.first(s.text)
 
+        private val ASIDE = Regex(", (?:because |since |as )?I(?:'m| am| see| know| meet| have)\\b.*$")
+
         /** What is to be done, as an order to its owner, without the day when that ends it. */
         private fun wording(what: String, by: Int, to: Int?, due: When?): String {
-            var t = what
+            // "Ask Teresa, I see her on Friday anyway": why it is easy is no part of the job.
+            var t = ASIDE.find(what)?.takeIf { m -> what.substring(0, m.range.first).count { it == ' ' } > 0 }?.let { what.substring(0, it.range.first) } ?: what
             if (due != null && due.said.isNotEmpty() && !Text.isBangla(t)) {
                 val at = t.indexOf(due.said, ignoreCase = true)
                 if (at > 3 && REST.matches(t.substring(at + due.said.length))) t = t.substring(0, at).trimEnd(' ', ',').replace(Regex(" (?:by|on|before|at|for|until)$"), "")

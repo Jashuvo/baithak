@@ -37,11 +37,19 @@ Words that differ from the human transcript, first minute of ten real company ca
 
 ## Summaries
 
-The notes are made by rules in `core/Engine.kt`, within a second, from the words and who said them. On a phone with 6 GB of memory or more the app also offers proper ones, by topic: `data/Models.kt` fetches Gemma 4 E2B (Apache 2.0, 3.3 GB, Google's own 4-bit file from its own page) and goes on after a break, and `core/brain` has it note each call through llama.cpp, in a program of its own. It never works while a call goes on.
+The notes are made by rules in `core/Engine.kt`, within a second, from the words and who said them. On a phone with 6 GB of memory or more the app also offers proper ones, by topic: `data/Models.kt` fetches Gemma 4 E2B (Apache 2.0, 2.5 GB, in the form that Google makes for phones) and goes on after a break, and `core/brain` has it note each call. It never works while a call goes on, and between two questions it waits when Android says that the phone is warm.
+
+**What runs it.** Google's own LiteRT-LM, since version 3.2. `work/Quick.kt` keeps it in a process of its own, so that a slip in a graphics driver ends that process and not the app. The first time, the graphics chip gets a short talk and two questions whose answers are known: some Adreno chips reckon wrongly with some drivers and report nothing. If it answers wrongly, stops or hangs, the processor does the work, and if that can't either, the model of an earlier version stays in use. `app/src/main/c/lm.c` is the bridge, some hundred lines without a C library, so that `tools/lm.sh` builds it with an ordinary clang. Settings › "How it runs on this phone" says which of them wrote the last notes and how fast. A `.gguf` model of your own still runs, through llama.cpp.
+
+On four threads of an ordinary computer this engine reads 290 pieces of words a second and writes 30, where llama.cpp reads 310 and writes 17, with the same model. A small helper model in the same file guesses the next few, and the big one checks them. Google reports three to four times that on the graphics chip of a new phone; nothing here can measure that.
 
 `Scribe` asks what was talked about, by topic, with the points of each and what came of it; who has to do what; and what it all came to. It reads about a quarter of an hour at a time: with twice as much, a model this small passes over whole subjects. "Yeah" and "okay" are left out of what it reads, and one person's sentences in a row are one line.
 
 A two-hour meeting comes back from that in some forty small subjects, which is no summary. `Subjects` puts neighbours together until four to ten are left: people who talk about one thing use the same words, so it goes by the words that are rare in the rest of the call. Then the model names each of these, keeps its weightiest points and says where it ended. Asked to sort the forty itself, it sorted the first ten and forgot the rest. Held against 27 research and company meetings that people had divided into topics (QMSum), it finds which stretches belong together with an F1 of 0.53; cutting the call into equal lengths gives 0.39. What comes back is held against the talk: `Check` drops every figure and name that wasn't said and ties each line to the moment it speaks of, days come from the rules and not from the model, a promise with a day that the model left out is put back, and a to-do that nobody promised or asked for is dropped. If the model gives nothing of use, the rules' notes stay. A to-do that was ticked, changed or removed stays that way when a call is told anew.
+
+**When somebody shows how something is done.** A handover, a training or a fix on a shared screen is no meeting: whoever missed it wants to do the work from the note. `Guide` counts the words people use while they show something ("click", "you go to", "log in", "paste"), and where a quarter of an hour is full of them, it asks for the steps with every name, command and address, then for what is needed before, the tools with their addresses and what can go wrong, and last for what else was said. All of that is one conversation, so the talk is read once. `Typed` first turns "slash etc slash hosts" and "df dash h" into what is typed, because a small model makes such things up when it has to work them out; what stands between \` marks in a step must have been said, or it is put right from what was, or the line goes; only a file may get a name put together from words of the talk, as in `show-date.mp3`. Where the steps end long before the showing does, it is asked to go on from there. The page and the PDF then read like a document: tools, what you need, the steps, what to do when something goes wrong.
+
+Asked for JSON, the model tells an ordinary meeting well and a handover badly; asked for plain lines it is the other way round. So each part of a call is asked for in the way that fits it.
 
 **It always ends.** Every answer of the model is kept on the phone (`Kept`) until the notes are done, so a call that was interrupted, by another call or because the phone stopped the app, goes on where it was. `WorkJob` has Android come back for unfinished notes every fifteen minutes, and opening the app does too. The topics found so far can be read while the rest is written. Whatever goes wrong, the call ends with something to read, says so, and the next one gets its turn (`Bench`).
 
@@ -49,7 +57,7 @@ A two-hour meeting comes back from that in some forty small subjects, which is n
 
 | Model | File | Memory | Reads, words a second | Writes, words a second | Notes |
 |---|---|---|---|---|---|
-| Gemma 4 E2B | 3.3 GB | 3.0 GB, 1.6 GB of it its own | 240 | 13 | clear, by subject, right days; missed the price of the product in one of two runs of the messy meeting |
+| Gemma 4 E2B, through llama.cpp | 3.3 GB | 3.0 GB, 1.6 GB of it its own | 240 | 13 | clear, by subject, right days; missed the price of the product in one of two runs of the messy meeting |
 | Qwen3.5 4B | 2.7 GB | 3.7 GB | 60 | 5 | good, but gave some to-dos to the wrong side |
 | Qwen3 4B (the first one offered) | 2.5 GB | 3.4 GB, was 5.5 GB | 48 | 6 | right to-dos but a thin summary on the tidy call; caught the price on the messy one, then called the project finished |
 | LFM3 1.7B | 1.1 GB | 1.5 GB | 150 | 13 | good on a tidy call, muddled on a messy one |
@@ -59,7 +67,7 @@ The rest of Gemma's memory is the file itself, which Android can take back at an
 
 Whoever has the first model keeps using it until the new one is here; then it is removed, and the latest calls are written anew.
 
-`FullerTest` runs the way from the tap to the notes with any small model (`-Dbaithak.fuller=model.gguf -Dbaithak.llama=folder of llama.cpp`), and with the offered one (`-Dbaithak.real=gemma-4-E2B_q4_0-it.gguf`).
+`FullerTest` runs the way from the tap to the notes with any small model (`-Dbaithak.fuller=model.gguf -Dbaithak.llama=folder of llama.cpp`), and with the offered one (`-Dbaithak.real=gemma-4-E2B-it.litertlm -Dbaithak.lm=folder`, with Google's library for Linux and the bridge that `tools/lm.sh folder` puts beside it). `chips` in it plays a graphics chip that reckons wrongly, one that stops and one that isn't there.
 
 ## Quiet
 
@@ -90,13 +98,13 @@ On ten four-minute pieces of the same calls, with five to seven people, the righ
 | `app/…/setup` | Pairing and starting the helper |
 | `app/…/data`, `app/…/ui` | The database and the screens |
 | `here/`, `tools/` | Running, drawing and packing the app without the Android SDK |
-| `testdata/` | Five written meetings, all made up, and the tool that speaks them |
+| `testdata/` | Six written meetings, all made up, and the tool that speaks them |
 
 ## Building
 
 With the Android SDK: `tools/libs.sh` once, then `gradle :app:assembleRelease`, or open the folder in Android Studio. The published app was packed the second way, below; this first one has not been tried yet.
 
-Without it, on Ubuntu (`apt install openjdk-21-jdk gradle llvm aapt dalvik-exchange dexdump zipalign apksigner unzip zip python3`):
+Without it, on Ubuntu (`apt install openjdk-21-jdk gradle llvm clang lld aapt dalvik-exchange dexdump zipalign apksigner unzip zip python3`):
 
 ```sh
 tools/setup.sh build/here                  # once: the libraries, the tools and the app's resources

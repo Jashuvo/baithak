@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 class Pace(private val context: Context) {
     private val p by lazy { context.getSharedPreferences("pace", Context.MODE_PRIVATE) }
 
-    enum class Of { /** From the tap to the first picture, ms. */ OPEN, /** Speech written per time taken, hundredths. */ FAST, /** Of the battery, in hundredths of a percent, during a call. */ BATTERY, /** Minutes of that call. */ MINUTES, /** Of the battery, tenths of a degree. */ WARM, /** The app's memory in MB. */ REST, CALL, WORDS, BRAIN, /** Seconds that a fuller summary took. */ TOLD }
+    enum class Of { /** From the tap to the first picture, ms. */ OPEN, /** Speech written per time taken, hundredths. */ FAST, /** Of the battery, in hundredths of a percent, during a call. */ BATTERY, /** Minutes of that call. */ MINUTES, /** Of the battery, tenths of a degree. */ WARM, /** The app's memory in MB. */ REST, CALL, WORDS, BRAIN, /** Seconds that a fuller summary took. */ TOLD, /** Pieces of words that the notes model reads and writes in a second. */ READS, WRITES }
 
     private fun all(k: Of) = p.getString(k.name, null).orEmpty().split(',').mapNotNull(String::toIntOrNull)
     /** Keeps the last few of each. */
@@ -64,6 +64,9 @@ class Pace(private val context: Context) {
     /** The last thing that went wrong, as the program names it: what kind and where in the code, nothing of a call. */
     fun trouble(e: Throwable) { val root = generateSequence(e) { it.cause }.last(); val at = (root.stackTrace.asSequence() + e.stackTrace).firstOrNull { it.className.startsWith("com.jubayed.") || it.className.length < 6 }; p.edit().putString("trouble", "${root.javaClass.simpleName}${at?.let { " in ${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" } ?: ""}, ${java.time.LocalDate.now()}").apply() }
     val trouble: String? get() = p.getString("trouble", null)
+
+    /** What wrote the last notes: gpu, cpu or llama. */
+    var engine: String? get() = p.getString("engine", null); set(v) { p.edit().putString("engine", v).apply() }
 
     val phone: String get() = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
 }

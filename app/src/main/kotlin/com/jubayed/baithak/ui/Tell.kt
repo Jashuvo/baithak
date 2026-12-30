@@ -43,7 +43,7 @@ object Tell {
         call.stage == Stage.LIVE && call.id == Live.call -> c.getString(R.string.stage_live)
         call.stage == Stage.LIVE -> c.getString(R.string.stage_reading)
         call.stage == Stage.WORDS -> d?.let { left(c, c.getString(R.string.stage_words_at, (it.share * 100).toInt()), it) } ?: c.getString(R.string.stage_words)
-        call.stage == Stage.NOTES -> if (d == null) c.getString(R.string.stage_notes_wait) else if (d.what == Bench.What.VOICES) left(c, c.getString(R.string.stage_voices, (d.share * 100).toInt()), d) else if (b.fuller) left(c, c.getString(R.string.stage_notes_at, (d.share * 100).toInt()), d) else c.getString(R.string.stage_notes)
+        call.stage == Stage.NOTES -> if (d == null) c.getString(R.string.stage_notes_wait) else if (d.what == Bench.What.VOICES) left(c, c.getString(R.string.stage_voices, (d.share * 100).toInt()), d) else if (b.cooling) c.getString(R.string.stage_cooling) else if (b.fuller) left(c, c.getString(R.string.stage_notes_at, (d.share * 100).toInt()), d) else c.getString(R.string.stage_notes)
         call.stage == Stage.EMPTY -> c.getString(R.string.stage_empty)
         else -> null
     } }

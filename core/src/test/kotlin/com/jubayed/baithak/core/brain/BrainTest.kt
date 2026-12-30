@@ -27,7 +27,7 @@ class BrainTest {
     /** Says what it is told to, part by part. */
     private class Told(vararg val says: String, override val context: Int = 8192) : Brain {
         val asked = ArrayList<String>()
-        override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, onText: (String) -> Boolean): String { asked += user; return says[minOf(asked.size - 1, says.size - 1)] }
+        override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean): String { asked += user; return says[minOf(asked.size - 1, says.size - 1)] }
         override fun count(text: String) = text.length / 4
         override fun close() {}
     }
@@ -90,7 +90,7 @@ class BrainTest {
         val asked = ArrayList<String>(); val soon = ArrayList<com.jubayed.baithak.core.CallNotes>()
         val brain = object : Brain {
             override val context = 4_600; override fun count(text: String) = text.length / 4; override fun close() = Unit
-            override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, onText: (String) -> Boolean): String {
+            override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean): String {
                 asked += grammar!!; val at = Regex("\\[(\\d+)] ").findAll(user).map { it.groupValues[1].toInt() }.toList()
                 return when (grammar) {
                     in PARTS -> { val here = Regex("That is for (\\w+)").findAll(user).map { it.groupValues[1] }.distinct().toList(); fun line(what: String, town: String) = long.first { what in it.text && town in it.text }.id
@@ -138,7 +138,7 @@ class BrainTest {
     /** The phone stops the app in the middle of a long call. The next time only what was not said yet is asked. */
     @Test fun aStoppedCallGoesOnWhereItWas() {
         val home = kotlin.io.path.createTempDirectory("kept").toFile(); val long = (0 until 30).flatMap { k -> transcript.map { it.copy(id = it.id + k * transcript.size) } }; var said = 0; var last = Int.MAX_VALUE
-        val inner = object : Brain { override val context = 4_600; override fun count(text: String) = 0; override fun close() = Unit; override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, onText: (String) -> Boolean): String { if (said >= last) throw java.io.IOException("stopped"); said++; return if ("decisions" in grammar.orEmpty()) "{\"topics\": [{\"title\": \"Server budget\", \"points\": [{\"text\": \"Finance approved the servers.\", \"lines\": [${Regex("\\[(\\d+)] ").find(user)!!.groupValues[1]}]}], \"result\": \"\"}]}" else "{}" } }
+        val inner = object : Brain { override val context = 4_600; override fun count(text: String) = 0; override fun close() = Unit; override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean): String { if (said >= last) throw java.io.IOException("stopped"); said++; return if ("decisions" in grammar.orEmpty()) "{\"topics\": [{\"title\": \"Server budget\", \"points\": [{\"text\": \"Finance approved the servers.\", \"lines\": [${Regex("\\[(\\d+)] ").find(user)!!.groupValues[1]}]}], \"result\": \"\"}]}" else "{}" } }
         val d = Engine(info).notes(long); Scribe(Kept(inner, home, "m"), info, long, d).write("m"); val all = said; assertTrue(all > 6, "$all"); home.deleteRecursively(); said = 0; last = 5
         kotlin.test.assertFailsWith<java.io.IOException> { Scribe(Kept(inner, home, "m"), info, long, d).write("m") }; assertEquals(5, Kept(inner, home, "m").count); last = Int.MAX_VALUE; said = 0
         Scribe(Kept(inner, home, "m"), info, long, d).write("m"); assertEquals(all - 5, said, "asked only for the rest"); home.deleteRecursively()

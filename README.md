@@ -2,9 +2,11 @@
 
 Notes of your calls, made on your phone and kept there.
 
-Baithak is an Android app that listens to a call you are in, from WhatsApp, Telegram, Messenger or any other calling app, writes down what is said, and turns it into notes: the main topics with what came of each, decisions, to-dos with their days, open questions, and who said what. The words, the voices and the notes are all worked out on the phone. There is no account, no server and no tracking. বৈঠক (*boithok*) is Bangla for sitting together to talk.
+Baithak is an Android app that listens to a call you are in, from WhatsApp, Telegram, Messenger or any other calling app, writes down what is said, and turns it into notes: the main topics with what came of each, decisions, to-dos with their days, open questions, and who said what. When somebody shows how something is done, the notes become instructions: the tools and where to find them, what you need first, every step with its commands and field names, and what to do when something goes wrong. The words, the voices and the notes are all worked out on the phone. There is no account, no server and no tracking. বৈঠক (*boithok*) is Bangla for sitting together to talk.
 
 ![A long call being sorted, its main topics, what came of each, and every word](docs/pictures/1-calls-and-notes.png)
+
+![Somebody shows how something is done: the tools, the steps with their commands, and what to do when it goes wrong](docs/pictures/4-step-by-step.png)
 
 ![A running call, a group call, saying who is in it, and a rule for each app](docs/pictures/2-running-and-group-calls.png)
 
@@ -26,15 +28,15 @@ All people, calls and figures in the pictures are made up.
 | Both sides of a call | Android 14 or newer, Wi-Fi for the first set-up |
 | A call on loudspeaker, or a recording you share to it | Android 12 or newer |
 | Processor | 64-bit ARM, which nearly every phone has |
-| Space | 25 MB for the app, about 620 MB for English speech with voices, 3.3 GB more for proper notes by topic |
-| Memory | about 1 GB free while words are written down; 6 GB in all or more for notes by topic |
+| Space | 36 MB for the app, about 620 MB for English speech with voices, 2.5 GB more for proper notes |
+| Memory | about 1 GB free while words are written down; 6 GB in all or more for proper notes |
 
 ## Installing
 
-1. Download `Baithak-3.1.apk` from [Releases](../../releases) on the phone and open it. Android asks whether to allow apps from this source.
+1. Download `Baithak-3.2.apk` from [Releases](../../releases) on the phone and open it. Android asks whether to allow apps from this source.
 2. Open Baithak and tap **Begin**. It walks you through Wireless debugging and the download of a speech model.
-3. Take the second download too, the language model: it is what sorts a call into its topics. Without it you get sentences picked from the call.
-4. Make a call. When it ends, the notes are there a little later; a meeting of two hours can take up to half an hour. You can close the app meanwhile, it goes on by itself.
+3. Take the second download too, the language model: it is what sorts a call into its topics or steps. Without it you get sentences picked from the call.
+4. Make a call. When it ends, the notes are there a little later. How long that takes depends on the phone: the graphics chip writes them where that works, else the processor, and a phone that gets warm is given a break. You can close the app meanwhile, it goes on by itself.
 
 It can't be on Google Play, whose rules forbid recording calls this way.
 
@@ -42,7 +44,7 @@ It can't be on Google Play, whose rules forbid recording calls this way.
 
 - **Words:** 12.6% of words differ from the human transcript on ten real company calls straight from the line, 18.3% when the phone lies on a table on loudspeaker, 33.1% across a room.
 - **Who said it:** 93%, 86% and 81% of words go to the right person on the same calls, with five to seven people talking.
-- **Notes:** with the big model, a language model (Gemma 4 E2B) sorts the call into its main topics, says what came of each, and every name, figure and day is held against what was said. On messy meetings it still leaves gaps. Without it, sentences are picked from the call by rules, which is thin for anything longer than a short call.
+- **Notes:** with the big model, a language model (Gemma 4 E2B) sorts the call into its main topics, says what came of each, or writes down step by step what somebody showed. Every name, figure, day and command is held against what was said. On messy meetings it still leaves gaps. Without it, sentences are picked from the call by rules, which is thin for anything longer than a short call.
 
 Measured on a computer. [Inside Baithak](docs/INSIDE.md) says how, and what was compared.
 
@@ -60,4 +62,4 @@ The most useful help is a real call on a phone that isn't on any list yet: which
 
 ## License
 
-[Apache License 2.0](LICENSE). [NOTICE](NOTICE) names everything Baithak stands on, above all [JemRec](https://github.com/jemcik/jemrec), which worked out how to hear both sides of a call, [scrcpy](https://github.com/Genymobile/scrcpy), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [ONNX Runtime](https://github.com/microsoft/onnxruntime) and [llama.cpp](https://github.com/ggml-org/llama.cpp).
+[Apache License 2.0](LICENSE). [NOTICE](NOTICE) names everything Baithak stands on, above all [JemRec](https://github.com/jemcik/jemrec), which worked out how to hear both sides of a call, [scrcpy](https://github.com/Genymobile/scrcpy), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [ONNX Runtime](https://github.com/microsoft/onnxruntime), [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) and [llama.cpp](https://github.com/ggml-org/llama.cpp).

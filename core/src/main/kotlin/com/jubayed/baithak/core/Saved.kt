@@ -13,6 +13,9 @@ object Saved {
         "chapters" to n.chapters.map { mapOf("title" to it.title, "from" to it.fromMs, "to" to it.toMs, "first" to it.first, "last" to it.last, "points" to it.points.map(::line)) },
         "people" to n.people.map { mapOf("voice" to it.voice, "ms" to it.ms, "points" to it.points.map(::line)) }, "points" to n.points.map(::line),
         "topics" to n.topics.map { mapOf("title" to it.title, "result" to it.result, "ms" to it.ms, "points" to it.points.map(::line)) },
+    ) + if (n.steps.isEmpty() && n.tools.isEmpty() && n.troubles.isEmpty() && n.needs.isEmpty()) emptyMap() else mapOf(
+        "steps" to n.steps.map { mapOf("title" to it.title, "does" to it.does.map(::line), "mind" to it.mind.map(::line)) }, "needs" to n.needs.map(::line),
+        "tools" to n.tools.map { mapOf("name" to it.name, "where" to it.where, "use" to it.use, "f" to it.from) }, "troubles" to n.troubles.map { mapOf("sees" to it.sees, "does" to it.does, "f" to it.from) },
     ))
 
     private fun line(l: Line): Map<String, Any?> = buildMap { put("t", l.text); put("f", l.from); l.on?.let { put("on", day(it)) } }
@@ -26,7 +29,10 @@ object Saved {
         return CallNotes(m["title"] as String, lines(m["overview"]), tasks, lines(m["decisions"]), lines(m["questions"]), lines(m["facts"]), lines(m["risks"]),
             (m["chapters"] as List<*>).map { it as Map<*, *> }.map { Chapter(it["title"] as String, (it["from"] as Number).toLong(), (it["to"] as Number).toLong(), lines(it["points"]), int(it["first"]), int(it["last"])) }, m["by"] as String,
             (m["people"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Person(int(it["voice"]), (it["ms"] as Number).toLong(), lines(it["points"])) }, (m["points"] as? List<*>)?.let(::lines).orEmpty(),
-            (m["topics"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Topic(it["title"] as String, it["result"] as? String ?: "", lines(it["points"]), (it["ms"] as? Number)?.toLong() ?: 0) })
+            (m["topics"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Topic(it["title"] as String, it["result"] as? String ?: "", lines(it["points"]), (it["ms"] as? Number)?.toLong() ?: 0) },
+            (m["steps"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Step(it["title"] as String, lines(it["does"]), lines(it["mind"])) }, (m["needs"] as? List<*>)?.let(::lines).orEmpty(),
+            (m["tools"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Tool(it["name"] as String, it["where"] as String, it["use"] as String, (it["f"] as List<*>).map(::int)) },
+            (m["troubles"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Trouble(it["sees"] as String, it["does"] as String, (it["f"] as List<*>).map(::int)) })
     }
 }
 
@@ -38,8 +44,13 @@ object Share {
         append("*").append(n.title).append("*\n").append(Said.day(info.began.toLocalDate(), null)).append(if (info.name != null) ", call with ${info.name}" else "").append("\n")
         fun part(title: String, rows: List<String>) { if (rows.isNotEmpty()) { append("\n*").append(title).append("*\n"); rows.forEach { append("- ").append(it).append("\n") } } }
         part("In short", n.overview.map { l -> (by[l.from.firstOrNull()]?.let { v -> (if (v == 0) "Me" else info.name(v)) + ": " } ?: "") + mine(l.text) })
+        // How something is done, as it was shown, in the order somebody would need it.
+        part("Before you start", n.needs.map { mine(it.text) })
+        part("Tools and places", n.tools.map { t -> "*${t.name}*" + listOf(t.where, t.use).filter(String::isNotEmpty).joinToString(", ").let { if (it.isEmpty()) "" else ": $it" } })
+        if (n.steps.isNotEmpty()) { append("\n*Step by step*\n"); n.steps.forEachIndexed { i, s -> append(i + 1).append(". *").append(s.title).append("*\n"); s.does.forEach { append("- ").append(mine(it.text)).append("\n") }; s.mind.forEach { append("! ").append(mine(it.text)).append("\n") } } }
+        part("When something goes wrong", n.troubles.map { "*${it.sees.trimEnd('.')}*: ${mine(it.does)}" })
         // The main topics come first and whole: what each was about, and what came of it.
-        if (n.topics.isNotEmpty()) { append("\n*Main topics*\n"); n.topics.forEachIndexed { i, t -> append(i + 1).append(". *").append(t.title).append("*\n"); if (t.result.isNotEmpty()) append(mine(t.result)).append("\n"); t.points.forEach { append("- ").append(mine(it.text)).append("\n") } } }
+        if (n.topics.isNotEmpty()) { append(if (n.steps.isEmpty()) "\n*Main topics*\n" else "\n*Also talked about*\n"); n.topics.forEachIndexed { i, t -> append(i + 1).append(". *").append(t.title).append("*\n"); if (t.result.isNotEmpty()) append(mine(t.result)).append("\n"); t.points.forEach { append("- ").append(mine(it.text)).append("\n") } } }
         else part("Point by point", n.points.map { mine(it.text) })
         part("Decided", n.decisions.map { mine(it.text) })
         part("To do", n.tasks.filter { !it.done }.map { t -> owner(t, info) + mine(t.text).trimEnd('.') + (t.due?.let { " (${Said.day(it.date, info.began.toLocalDate())}${it.time?.let { x -> ", ${Said.time(x)}" } ?: ""})" } ?: "") })

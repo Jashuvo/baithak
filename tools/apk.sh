@@ -1,7 +1,9 @@
 #!/bin/bash
-# apk.sh OUT : packs the app into an installable file without the Android SDK, from what gradle :here:compileKotlin made.
+# apk.sh OUT : packs the app into an installable file without the Android SDK, from what gradle :here:compileKotlin makes.
 # Ubuntu packages used: aapt, dalvik-exchange, zipalign, apksigner. From Maven Central: ProGuard, Android's own classes.
 export JAVA_TOOL_OPTIONS=; set -e; cd "$(dirname "$0")/.."; O=$(realpath "$1"); T=$O/apk; exec 9> "$O/lock"; flock 9; M=~/.gradle/caches/modules-2/files-2.1
+# What is packed is what the code says now, not what was compiled some time ago.
+(set -o pipefail; OUT=$O gradle -q --console=plain -Phere :here:compileKotlin 2>&1 | { grep -vE '^w:|^Picked' || true; })
 jar() { find $M -name "$1" | head -1; }
 AA=$(jar 'android-all-16-*.jar'); STD=$(jar 'kotlin-stdlib-2.4.21.jar'); PG=$(for j in 'proguard-base-*.jar' 'proguard-core-*.jar' 'gson-2.11*.jar' 'log4j-api-*.jar' 'log4j-core-*.jar' 'json-2023*.jar' kotlin-metadata-jvm-2.4.0.jar kotlin-stdlib-2.4.0.jar; do jar "$j"; done | grep -v sources | tr '\n' ':')
 JM=$(dirname $(dirname $(readlink -f $(which javac))))/jmods
@@ -37,7 +39,8 @@ cat > "$T/here.pro" <<P
 -android
 -dontpreverify
 -optimizationpasses 3
--optimizations !code/simplification/arithmetic,!code/simplification/cast,!field/*,!class/merging/*,!code/allocation/variable
+# Narrowing a parameter to one class once left a caller behind that still asked for the wide one.
+-optimizations !method/specialization/**,!code/simplification/arithmetic,!code/simplification/cast,!field/*,!class/merging/*,!code/allocation/variable
 -allowaccessmodification
 -printmapping $O/mapping.txt
 P

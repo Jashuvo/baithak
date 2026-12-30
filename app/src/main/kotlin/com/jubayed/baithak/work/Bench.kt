@@ -13,6 +13,8 @@ import com.jubayed.baithak.core.Said
 import com.jubayed.baithak.core.Who
 import com.jubayed.baithak.core.audio.CallAudio
 import com.jubayed.baithak.core.audio.Echo
+import com.jubayed.baithak.core.brain.Brain
+import com.jubayed.baithak.core.brain.Fuller
 import com.jubayed.baithak.core.brain.Kept
 import com.jubayed.baithak.core.brain.LlamaServer
 import com.jubayed.baithak.core.brain.Scribe
@@ -44,11 +46,13 @@ class Bench(private val app: App) {
     val models by lazy { Models(app) }
     private val hand = Executors.newSingleThreadScheduledExecutor { r -> Thread({ Process.setThreadPriority(PACE); r.run() }, "bench") }
     private var recognizer: Recognizer? = null; private var opened = ""
-    private var brain: LlamaServer? = null
+    private var brain: Brain? = null
     private var tidyUp: ScheduledFuture<*>? = null
     @Volatile private var cancel = false
     /** The language model is at work on the notes, which takes some minutes. */
     @Volatile var fuller = false; private set
+    /** The phone is warm, and the notes wait a little for it. */
+    @Volatile var cooling = false; private set
     /** A call goes on that was stopped: whatever is waiting makes room for it. */
     @Volatile private var urgent = false
     /** Calls whose fuller summary waits for the end of the call that is going on: the phone has enough to do, and its owner too. */
@@ -203,7 +207,7 @@ class Bench(private val app: App) {
     }
 
     /** The language model has come: the latest calls get their summaries from it too. What was ticked, moved or written by hand stays. */
-    fun fullerNow(most: Int = 6) { hand.execute { val s = app.store; val by = models.brain?.name?.removeSuffix(".gguf") ?: return@execute; s.calls("stage='READY' AND began>?", System.currentTimeMillis() - 30L * 86_400_000).take(most).filter { c -> s.notes(c.id)?.let { it.by != by } == true }.forEach { s.stage(it.id, Stage.NOTES) } }; wake() }
+    fun fullerNow(most: Int = 6) { hand.execute { val s = app.store; val by = models.brain?.nameWithoutExtension ?: return@execute; s.calls("stage='READY' AND began>?", System.currentTimeMillis() - 30L * 86_400_000).take(most).filter { c -> s.notes(c.id)?.let { it.by != by } == true }.forEach { s.stage(it.id, Stage.NOTES) } }; wake() }
 
     private fun notes(call: Call) {
         echoes(call); voices(call); if (urgent) return; val c = app.store.call(call.id) ?: return
@@ -216,19 +220,19 @@ class Bench(private val app: App) {
         if (f != null) {
             if (Live.on) { later += c.id; return }
             // Stopped again and again without getting any further: this phone has no room for the model just now.
-            val name = f.name.removeSuffix(".gguf"); fun further() { val far = Kept(NoBrain, half(c.id), name).count; if (far > app.prefs.tries("$key:far")) { app.prefs.tries(key, 0); app.prefs.tries("$key:far", far) } }
+            val name = f.nameWithoutExtension; fun further() { val far = Kept(NoBrain, half(c.id), name).count; if (far > app.prefs.tries("$key:far")) { app.prefs.tries(key, 0); app.prefs.tries("$key:far", far) } }
             while (true) {
                 further(); stopped = app.prefs.tries(key) >= 3; if (stopped) break
                 app.prefs.tries(key, app.prefs.tries(key) + 1)
-                var got: CallNotes? = null; fuller = true; try { got = think(c, f) { b -> Scribe(Kept(b, half(c.id), name), c.info, said, draft, jots).write(name, soon = { n -> sofar = n; if (c.title == null) s.sofar(c.id, n) }) { p -> look(p); at(c.id, What.NOTES, p); !cancel && !urgent && !Live.on } } } finally { fuller = false }
+                var got: CallNotes? = null; fuller = true; try { got = think(c, f) { b -> Scribe(Kept(gently(b), half(c.id), name), c.info, said, draft, jots).write(name, soon = { n -> sofar = n; if (c.title == null) s.sofar(c.id, n) }) { p -> look(p); at(c.id, What.NOTES, p); !cancel && !urgent && !Live.on } } } finally { fuller = false }
                 // The model's program was stopped, not this app: what it has answered is kept, so it is started again for the rest.
                 if (got == null) { Thread.sleep(3_000); continue }; best = got
                 if (Live.on && !best.told) { app.prefs.tries(key, 0); later += c.id; return }; if (cancel && !best.told) { app.prefs.tries(key, 0); return }
                 break
             }
             // The topics it did find are worth more than none, and "Try again" goes on from there.
-            if (stopped) sofar?.let { best = draft.copy(topics = it.topics, chapters = it.chapters) }
-            app.prefs.tries(key, 0); app.prefs.tries("$key:far", 0)
+            if (stopped) sofar?.let { best = draft.copy(topics = it.topics, chapters = it.chapters, steps = it.steps, needs = it.needs, tools = it.tools, troubles = it.troubles) }
+            app.prefs.tries(key, 0); app.prefs.tries("$key:far", 0); if (best.told && f.parentFile?.name == Fuller.pack.id) models.settled()
         }
         s.notes(c.id, best); if (!stopped) half(c.id).deleteRecursively(); if (stopped && said.size > 12) s.stage(c.id, Stage.READY, NO_ROOM)
         val raw = s.raw(c.id); if (raw.exists()) { if (app.prefs.keepDays == 0 || Sound.pack(raw, s.sound(c.id))) raw.delete() }
@@ -239,14 +243,45 @@ class Bench(private val app: App) {
     internal var rules: (Call, List<com.jubayed.baithak.core.Utterance>, List<String>) -> CallNotes = { c, said, jots -> Engine(c.info).notes(said, app.store.marks(c.id), jots) }
 
     /** Runs the owner's language model, if there is room for it. The speech model steps aside first. */
-    private fun think(c: Call, file: File, work: (LlamaServer) -> CallNotes): CallNotes? {
+    private fun think(c: Call, file: File, work: (Brain) -> CallNotes): CallNotes? {
         recognizer?.close(); recognizer = null; opened = ""
-        val dir = File(app.applicationInfo.nativeLibraryDir); val program = File(dir, "libllama_server.so"); if (!program.exists()) return null
         return try {
-            val b = brain ?: LlamaServer(program, dir, file, File(app.cacheDir, "brain.sock"), THREADS, 6_144, { wire(it) }).also { brain = it }
-            val t = android.os.SystemClock.elapsedRealtime(); var seen = false; look = { p -> if (!seen && p > .25f) { seen = true; app.pace.add(com.jubayed.baithak.data.Pace.Of.BRAIN, app.pace.memory(b.pid)) } }
+            val b = ready(file)
+            val t = android.os.SystemClock.elapsedRealtime(); var seen = false; look = { p -> if (!seen && p > .25f) { seen = true; app.pace.add(com.jubayed.baithak.data.Pace.Of.BRAIN, app.pace.memory(when (b) { is Chip -> b.pid; is LlamaServer -> b.pid; else -> 0 })) } }
             work(b).also { if (it.told) app.pace.add(com.jubayed.baithak.data.Pace.Of.TOLD, ((android.os.SystemClock.elapsedRealtime() - t) / 1000).toInt()) }
-        } catch (e: Exception) { Log.w("Baithak", "the language model gave up on call ${c.id}: $e"); app.pace.trouble(e); brain?.close(); brain = null; null }
+        } catch (e: Exception) { Log.w("Baithak", "the language model gave up on call ${c.id}: $e"); app.pace.trouble(e)
+            // What went wrong on the graphics chip is done on the processor from now on; and if that cannot either, by the model that was here before.
+            if ((brain as? Chip)?.gpu == true) app.prefs.chip = "$here cpu"; brain?.close(); brain = null; null }
+    }
+
+    /** How a model in Google's form is run: the file, on the graphics chip or not, how many threads, and how much it can hold. */
+    internal var chip: (File, Boolean, Int, Int) -> Chip = { f, gpu, threads, room -> Quick(app, f, gpu, threads, room) }
+    private val here by lazy { "${android.os.Build.FINGERPRINT} ${app.packageManager.getPackageInfo(app.packageName, 0).longVersionCode}" }
+    /**
+     * Opens what writes the notes. The graphics chip gets the work once it has shown that it reckons right on this phone, else the processor. Until
+     * then it counts as one that cannot: should the whole phone give in over it, the next try goes the other way.
+     */
+    private fun ready(file: File): Brain {
+        brain?.let { return it }
+        if (!file.name.endsWith(Fuller.CHIP)) { val dir = File(app.applicationInfo.nativeLibraryDir); app.pace.engine = "llama"; return LlamaServer(File(dir, "libllama_server.so"), dir, file, File(app.cacheDir, "brain.sock"), THREADS, 6_144, { wire(it) }).also { brain = it } }
+        val how = app.prefs.chip.takeIf { it.startsWith("$here ") }?.substringAfterLast(' ')
+        if (how == null || how == "gpu") {
+            if (how == null) app.prefs.chip = "$here cpu"; val b = chip(file, true, THREADS, ROOM)
+            val fine = try { b.open(); how == "gpu" || Chip.sane(b) } catch (e: Exception) { Log.w("Baithak", "the graphics chip: $e"); app.pace.trouble(e); false }
+            if (fine) { app.prefs.chip = "$here gpu"; app.pace.engine = "gpu"; brain = b; return b }
+            b.close(); app.prefs.chip = "$here cpu"
+        }
+        val b = chip(file, false, THREADS, ROOM); app.pace.engine = "cpu"
+        try { b.open() } catch (e: Exception) { b.close(); if (how == "cpu") app.prefs.chip = here + Models.NONE; throw e }
+        brain = b; return b
+    }
+    /** A brain that waits between two questions while the phone is warm, and notes how fast it is. */
+    private fun gently(b: Brain): Brain = object : Brain by b {
+        override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean): String {
+            val power = app.getSystemService(android.os.PowerManager::class.java); var n = 0
+            try { while (n++ < 40 && !cancel && !urgent && !Live.on && power.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_MODERATE) { if (!cooling) { cooling = true; App.changed() }; Thread.sleep(LULL) } } finally { if (cooling) { cooling = false; App.changed() } }
+            return b.answer(system, user, grammar, maxTokens, past, onText).also { (b as? Chip)?.pace?.let { p -> if (p.wrote > 40) { app.pace.add(com.jubayed.baithak.data.Pace.Of.READS, p.reads.toInt()); app.pace.add(com.jubayed.baithak.data.Pace.Of.WRITES, (p.writes * 10).toInt()) } } }
+        }
     }
 
     /** Sees the model at work, once in every call, to know what it takes. */
@@ -284,7 +319,7 @@ class Bench(private val app: App) {
         app.store.calls("stage IN ('READY','EMPTY') AND began<?", limit).forEach { app.store.sound(it.id).delete(); app.store.raw(it.id).delete() }
     }
 
-    private object NoBrain : com.jubayed.baithak.core.brain.Brain { override val context = 0; override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, onText: (String) -> Boolean) = ""; override fun count(text: String) = 0; override fun close() = Unit }
+    private object NoBrain : com.jubayed.baithak.core.brain.Brain { override val context = 0; override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean) = ""; override fun count(text: String) = 0; override fun close() = Unit }
 
     companion object {
         const val NO_MODEL = "model"
@@ -296,6 +331,10 @@ class Bench(private val app: App) {
         const val NO_ROOM = "room"
         /** Behind whatever is on the screen, but not in Android's background group, which on many phones means the two slowest cores. */
         private const val PACE = Process.THREAD_PRIORITY_DEFAULT + 6 * Process.THREAD_PRIORITY_LESS_FAVORABLE
+        /** How much the notes model holds at once, in pieces of words. */
+        private const val ROOM = 8_192
+        /** How long the notes wait for a warm phone before they look again. */
+        private const val LULL = 5_000L
         private val THREADS = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
         const val SLICES = 160
 

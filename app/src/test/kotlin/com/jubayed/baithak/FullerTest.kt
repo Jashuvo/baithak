@@ -5,6 +5,7 @@ import android.content.Intent
 import com.jubayed.baithak.core.Engine
 import com.jubayed.baithak.core.Who
 import com.jubayed.baithak.core.brain.Fuller
+import com.jubayed.baithak.core.brain.LiteLm
 import com.jubayed.baithak.core.brain.LlamaServer
 import com.jubayed.baithak.core.speech.Archive
 import com.jubayed.baithak.core.speech.Pack
@@ -12,6 +13,7 @@ import com.jubayed.baithak.data.Models
 import com.jubayed.baithak.data.Source
 import com.jubayed.baithak.data.Stage
 import com.jubayed.baithak.work.CallService
+import com.jubayed.baithak.work.Chip
 import com.jubayed.baithak.work.Live
 import com.sun.net.httpserver.HttpServer
 import org.junit.After
@@ -83,16 +85,49 @@ class FullerTest {
 
     /** Someone who has the model of version 2.1 keeps it until the better one is here; then it goes, and the latest calls are told anew. */
     @Test fun better() {
-        val m = app.bench.models; val old = File(m.root, Fuller.WAS + "/" + Fuller.WAS_FILE).apply { parentFile.mkdirs() }; Files.createLink(old.toPath(), file!!.toPath()); val id = call("Leo Martin"); app.store.notes(id, app.store.notes(id)!!.copy(by = Fuller.WAS_FILE.removeSuffix(".gguf"))); assertTrue(app.store.notes(id)!!.told)
-        assertTrue(m.older && m.canFuller && m.offers); assertEquals(Fuller.WAS_TITLE, m.brainName); assertEquals(old, m.brain)
+        val m = app.bench.models; val w = Fuller.was[1]; val old = File(m.root, w.id + "/" + w.file).apply { parentFile.mkdirs() }; Files.createLink(old.toPath(), file!!.toPath()); val id = call("Leo Martin"); app.store.notes(id, app.store.notes(id)!!.copy(by = w.file.removeSuffix(".gguf"))); assertTrue(app.store.notes(id)!!.told)
+        assertTrue(m.older && m.canFuller && m.offers); assertEquals(w.title, m.brainName); assertEquals(old, m.brain)
         // A download of the old one that was cut off by the update goes on as one of the new.
-        assertEquals(listOf(Fuller.pack), m.packs(Fuller.WAS)); app.prefs.getting = Fuller.WAS; Robolectric.buildService(CallService::class.java, Intent(CallService.FETCH)).create().startCommand(0, 1)
-        wait("the download") { m.hasFuller }; wait("the old one going") { !old.exists() }; assertFalse(m.older || m.offers); assertEquals(Fuller.TITLE, m.brainName)
-        var worked = false; wait("the notes", 200) { if (app.bench.fuller) worked = true; worked && app.store.call(id)!!.stage == Stage.READY && !app.bench.busy }; assertFalse(app.store.notes(id)!!.by.startsWith("Qwen"))
+        assertEquals(listOf(Fuller.pack), m.packs(w.id)); app.prefs.getting = w.id; Robolectric.buildService(CallService::class.java, Intent(CallService.FETCH)).create().startCommand(0, 1)
+        wait("the download") { m.hasFuller }; assertFalse(m.older || m.offers); assertEquals(Fuller.TITLE, m.brainName)
+        // It goes once the new one has written its first notes here, and not before.
+        var worked = false; wait("the notes", 200) { if (app.bench.fuller) { worked = true; assertTrue(old.exists()) }; worked && app.store.call(id)!!.stage == Stage.READY && !app.bench.busy }; val n = app.store.notes(id)!!; assertFalse(n.by.startsWith("Qwen")); assertEquals(!n.told, old.exists(), n.by)
     }
 
-    /** With the very model that the app offers, already on the phone: -Dbaithak.real=gemma-4-E2B_q4_0-it.gguf. Its notes go all the way to the page. */
+    /** The notes engine beside the app, here in the test's own process: Google's library for this computer, in -Dbaithak.lm=folder. */
+    private class Near(f: File, override val gpu: Boolean, threads: Int, room: Int, val b: LiteLm = LiteLm(f, File(f.parentFile, "ready"), false, threads, room) { println("   engine: $it") }) : Chip, com.jubayed.baithak.core.brain.Brain by b { override val pid = 0; override val pace get() = b.pace; override fun open() = b.open() }
+    private fun near(gpu: (Chip) -> Chip = { it }) { System.load(System.getProperty("baithak.lm")!! + "/libbaithak_lm.so"); app.bench.chip = { f, g, t, r -> Near(f, g, t, r).let { if (g) gpu(it) else it } } }
+
+    /** A graphics chip that reckons wrongly, one that takes its process down, and one that is right: the notes come every time, and the choice is remembered. */
+    @Test fun chips() {
+        val f = File(app.bench.models.root, kept.id + "/" + kept.files.single()).apply { parentFile.mkdirs(); writeText("x") }; Fuller.pack = kept; assertEquals(f, app.bench.models.brain); val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
+        class Fake(override val gpu: Boolean, val how: String) : Chip { override val pid = 0; override val pace = LiteLm.Pace(900, 800f, 200, 41f); override val context = 8_192; override val free = true; override fun count(text: String) = text.length / 3; override fun close() { opened += "$how closed" }; override fun open() { opened += how; if (how == "none") throw java.io.IOException("no such chip") }
+            override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean): String { val a = when { how == "wrong" -> "## ## the the 0 0"; "How many books" in user -> "48 books came, and the key is in the blue box by the door."; "library open" in user -> "It opens on Friday at 9."; how == "dies" -> throw java.io.IOException("The notes engine stopped"); "minutes of this part" in user -> "{\"topics\": [{\"title\": \"Database migration\", \"points\": [\"The staging deployment is pending because the database migration takes about 40 minutes.\", \"The migration will be split into two steps, the first on Thursday.\", \"The mobile gateway certificate expires on January fifth.\", \"Finance approved 18,000 for the new servers.\"], \"result\": \"The first step of the migration runs on Thursday.\"}], \"decisions\": [], \"questions\": []}"; "to-dos" in user -> "{\"tasks\": []}"; else -> "{\"title\": \"Database migration\", \"gist\": \"The database migration is split into two steps, the first on Thursday.\", \"summary\": []}" }; onText(a); return a } }
+        fun run(gpu: String, cpu: String = "fine"): Boolean { opened.clear(); app.bench.rest(); val id = call("Leo Martin"); app.bench.chip = { _, g, _, _ -> Fake(g, if (g) gpu else cpu) }; app.bench.again(id, words = false); wait("the engine", 60) { opened.size > 1 }; wait("the notes", 60) { app.store.call(id)!!.stage == Stage.READY && !app.bench.busy }; app.bench.rest(); return app.store.notes(id)!!.let { println("$gpu $cpu: $opened, by ${it.by}, ${it.topics.size} topics, ${app.prefs.chip.takeLast(8)}, ${app.pace.trouble}"); it.told } }
+        assertTrue(run("wrong")); assertEquals(listOf("wrong", "wrong closed", "fine"), opened.take(3)); assertTrue(app.prefs.chip.endsWith(" cpu")); assertEquals("cpu", app.pace.engine)
+        assertTrue(run("right")); assertEquals("fine", opened.first(), "what failed once is not tried again: $opened")
+        app.prefs.chip = ""; assertTrue(run("none")); assertEquals("fine", opened[2]); app.prefs.chip = ""; assertTrue(run("dies"), "$opened"); assertTrue(app.prefs.chip.endsWith(" cpu"), app.prefs.chip)
+        app.prefs.chip = ""; assertTrue(run("right")); assertEquals("right", opened.first()); assertTrue(app.prefs.chip.endsWith(" gpu")); assertEquals("gpu", app.pace.engine); assertEquals(410, app.pace.last(com.jubayed.baithak.data.Pace.Of.WRITES) ?: 410)
+        // Neither chip can: what the rules find is there to read, and an older model gets its turn again.
+        app.prefs.chip = ""; assertFalse(run("none", "none")); assertTrue(app.prefs.chip.endsWith(Models.NONE), app.prefs.chip); val w = Fuller.was[0]; val old = File(app.bench.models.root, w.id + "/" + w.file).apply { parentFile.mkdirs(); writeText("y") }; assertEquals(old, app.bench.models.brain)
+        app.prefs.chip = ""; assertEquals(f, app.bench.models.brain); app.bench.models.removeBrain()
+    }
+
+    /**
+     * The real way: the service, spoken to as from another process, with Google's engine for this computer (-Dbaithak.real, and -Djava.library.path with its folder). There is
+     * no graphics chip here, so it has to say so and go on with the processor.
+     */
+    @Test fun beside() {
+        val g = System.getProperty("baithak.real")?.let(::File); assumeTrue(g != null && "/lm" in System.getProperty("java.library.path").orEmpty()); Fuller.pack = kept; val m = app.bench.models; val to = File(m.root, kept.id + "/" + kept.files.single()).apply { parentFile.mkdirs() }; Files.createSymbolicLink(to.toPath(), g!!.toPath()); val made = ArrayList<com.jubayed.baithak.work.QuickService>()
+        val s = Robolectric.buildService(com.jubayed.baithak.work.QuickService::class.java).create().get(); made += s; shadowOf(app).setComponentNameAndServiceForBindService(android.content.ComponentName(app, com.jubayed.baithak.work.QuickService::class.java), s.onBind(Intent()))
+        val w = Fuller.was[0]; val old = File(m.root, w.id + "/" + w.file).apply { parentFile.mkdirs(); writeText("the one before") }
+        app.prefs.chip = ""; val id = call("Nadia Rahman"); app.bench.again(id, words = false); wait("the notes", 150) { app.store.notes(id)!!.told && app.store.call(id)!!.stage == Stage.READY && !app.bench.busy }
+        val n = app.store.notes(id)!!; println("${n.by}: ${n.title}, ${n.topics.map { it.title }}; ${app.pace.engine}, writes ${app.pace.last(com.jubayed.baithak.data.Pace.Of.WRITES)}, ${app.prefs.chip.takeLast(4)}, ${app.pace.trouble}"); assertEquals("cpu", app.pace.engine); assertTrue(app.prefs.chip.endsWith(" cpu")); assertTrue(n.topics.size > 2); assertFalse(old.exists(), "the old model goes once the new one has worked"); app.bench.rest()
+    }
+
+    /** With the very model that the app offers, already on the phone: -Dbaithak.real=gemma-4-E2B-it.litertlm. Its notes go all the way to the page. */
     @Test fun real() {
+        near()
         val g = System.getProperty("baithak.real")?.let(::File); assumeTrue(g != null); Fuller.pack = kept; val m = app.bench.models; val to = File(m.root, kept.id + "/" + kept.files.single()).apply { parentFile.mkdirs() }; Files.createSymbolicLink(to.toPath(), g!!.toPath())
         assertEquals(kept.bytes, g.length()); assertTrue(m.hasFuller); val id = call("Nadia Rahman"); app.store.tasks(id).forEach { println("  rules [${it.task.owner}] ${it.task.text} <${it.task.due?.date} ${it.task.due?.said}> ${it.task.agreed} ${it.task.from}") }; app.bench.fullerNow(); wait("the notes", 280) { app.store.notes(id)!!.told && app.store.call(id)!!.stage == Stage.READY }
         val n = app.store.notes(id)!!; println(n.by + ": " + n.title); println("GIST " + app.store.call(id)!!.gist); n.overview.forEach { println("  ~ " + it.text) }; app.store.tasks(id).forEach { println("  [${it.task.owner}] ${it.task.text} <${it.task.due?.date}>") }; n.chapters.forEach { println("  # ${it.title}: ${it.points.size}") }
@@ -111,7 +146,7 @@ class FullerTest {
 
     /** A long meeting is being sorted when the next call comes in: it steps aside, and afterwards goes on where it was instead of from the start. */
     @Test fun stepsAside() {
-        val m = app.bench.models; val to = File(m.root, kept.id + "/" + kept.files.single()).apply { parentFile.mkdirs() }; Fuller.pack = kept; Files.createSymbolicLink(to.toPath(), file!!.toPath()); assertTrue(m.brain != null)
+        val m = app.bench.models; val to = File(m.root, Fuller.pack.id + "/" + Fuller.pack.files.single()).apply { parentFile.mkdirs() }; Files.createSymbolicLink(to.toPath(), file!!.toPath()); assertTrue(m.brain != null)
         val id = call("Nadia"); val s = app.store; val all = s.rows(id); var t = s.call(id)!!.ms; s.writableDatabase.beginTransaction(); for (k in 1..6) for (r in all) { val d = r.to - r.from; s.writableDatabase.execSQL("INSERT INTO row(call, who, a, b, text, voice) VALUES(?,?,?,?,?,?)", arrayOf<Any?>(id, r.who.ordinal, t, t + d, r.text + " That was week $k.", r.voice)); t += d + 700 }; s.writableDatabase.setTransactionSuccessful(); s.writableDatabase.endTransaction(); s.length(id, t); s.writableDatabase.execSQL("UPDATE call SET notes=NULL, title=NULL, short=NULL WHERE id=$id")
         val half = File(app.filesDir, "half/$id"); fun there() = half.listFiles().orEmpty().filter { !it.name.endsWith(".part") }.associate { it.name to it.lastModified() }
         app.bench.again(id, words = false); wait("the first two answers", 120) { there().size >= 2 }; val live = s.begin(System.currentTimeMillis(), Source.CALL, app = "com.whatsapp", name = "Leo"); Live.call = live.id; wait("it stepping aside", 60) { !app.bench.fuller }; val before = there()

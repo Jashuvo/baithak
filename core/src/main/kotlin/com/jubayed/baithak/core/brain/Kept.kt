@@ -12,10 +12,10 @@ class Kept(private val brain: Brain, private val folder: File, private val name:
     /** How many answers are there: whether the work gets any further. */
     val count: Int get() = folder.listFiles()?.count { it.name.endsWith(END) } ?: 0
 
-    override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, onText: (String) -> Boolean): String {
-        val key = MessageDigest.getInstance("SHA-256").digest(listOf(name, system, user, grammar ?: "", "$maxTokens").joinToString("\u0000").toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+    override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean): String {
+        val key = MessageDigest.getInstance("SHA-256").digest((listOf(name, system, user, grammar ?: "", "$maxTokens") + past).joinToString("\u0000").toByteArray()).take(12).joinToString("") { "%02x".format(it) }
         val f = File(folder, key + END); if (f.exists()) return f.readText().also { onText(it) }
-        var whole = true; val a = brain.answer(system, user, grammar, maxTokens) { t -> onText(t).also { if (!it) whole = false } }
+        var whole = true; val a = brain.answer(system, user, grammar, maxTokens, past) { t -> onText(t).also { if (!it) whole = false } }
         if (whole && a.isNotBlank()) { folder.mkdirs(); val part = File(folder, "$key.part"); part.writeText(a); part.renameTo(f) }
         return a
     }

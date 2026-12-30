@@ -16,6 +16,7 @@ TitaNet Small, by NVIDIA. Apache License 2.0. Downloaded only if you choose it
 The way the first one is run follows sherpa-onnx, written anew. Apache License 2.0
 
 Summaries
+LiteRT-LM, by Google. Apache License 2.0. It holds, among others, LiteRT, XNNPACK, Abseil, Protocol Buffers, SentencePiece, RE2, ANTLR, miniaudio, tokenizers by Hugging Face, MiniJinja and llguidance, under licenses of the Apache, BSD and MIT kind
 llama.cpp and ggml, by the ggml authors. MIT License
 Gemma 4 E2B, by Google. Apache License 2.0. Downloaded only if you choose it
 

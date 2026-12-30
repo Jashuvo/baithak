@@ -37,6 +37,8 @@ class Prefs(context: Context) {
     val secret: ByteArray get() = p.getString("secret", null)?.unhex() ?: ByteArray(32).also { SecureRandom().nextBytes(it); put("secret", it.hex()) }
 
     /** Whether the language model, once it is here, writes the summaries. */
+    /** What runs the notes model on this phone: its build and the app's, then gpu, cpu or none. Empty while that has not been tried. */
+    var chip: String get() = p.getString("chip", "")!!; set(v) { p.edit().putString("chip", v).commit() }
     var fuller: Boolean get() = p.getBoolean("fuller", true); set(v) = put("fuller", v)
     /** The offer of it was answered with no: it is not made again by itself. */
     var fullerNo: Boolean get() = p.getBoolean("fullerNo", false); set(v) = put("fullerNo", v)

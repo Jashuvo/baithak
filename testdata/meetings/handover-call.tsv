@@ -1,0 +1,54 @@
+# A made-up handover call: Nadia shows two others at a small neighbourhood radio how a recorded show gets onto the website and into the podcast. "me" or the voice's number, then what was said.
+1	Okay, can everybody see my screen?
+me	Yes, we can see it.
+1	Great. So this is how a show gets from the studio onto the website and into the podcast. I have done it every Sunday for two years, and from February the three of you take turns, because I'll be on leave until May.
+2	How long does it take you?
+1	Forty minutes for an hour of radio, if nothing goes wrong. The first few times it will be more like an hour and a half.
+1	So we start on the studio computer, the one next to the mixing desk. The recorder saves every show by itself. You open the folder Recordings, then the year, and there is one file for each show. It's a wave file and the name is the date. Never move that file out of there, always work on a copy, because it's the only one we have.
+3	What if the file isn't there?
+1	Then the recorder was off. There's a red light on the desk, and if it's dark, nobody pressed record. Then you ask Omar, because he keeps a second recording from the transmitter for fourteen days. After that it is gone.
+1	So you copy the file to the desktop and you open the copy in Audacity. Now you cut. You take off everything before the first jingle, and everything after the goodbye. Then you listen to the first minute and the last minute. You don't need to listen to all of it.
+2	And the songs? Can we leave them in?
+1	On the website, yes. In the podcast, no. We're not allowed to have whole songs in the podcast, so there you cut every song down to twenty seconds. That's why we make two files, the long one for the website and the short one for the podcast.
+3	Okay, two files.
+1	Right. Now the loudness. In Audacity you go to Effect, then Loudness Normalization, and you type minus sixteen. Press Apply. If you skip this, people write to us, because our show is much quieter than the one before it.
+1	Then File, Export Audio, and you save it as a wave file again. The name is the show, a dash, and the date. No spaces in the name, please, the website doesn't like them.
+2	So harbour, dash, and then the date.
+1	Exactly. Harbour is the short name of the show. All the short names are on the wall behind you.
+1	Now we make it small. For that I use the terminal. It looks scary but it is one line. You type ffmpeg dash i, then the name of the file, then dash b colon a 128k, and then the new name with dot mp3 at the end. And you press enter and you wait. It takes about two minutes.
+3	Why not from Audacity?
+1	Because Audacity on that computer crashes when it writes an mp3 that is longer than an hour. I don't know why. We tried a lot of things.
+1	There, it's done. Seventy megabytes for the hour. If yours is over a hundred, you forgot the 128, so do it again.
+1	Next, the upload. Our files are on files dot nightjarradio dot org. You type scp, the name of the mp3, and then upload at files dot nightjarradio dot org colon slash srv slash shows. It asks you for the passphrase of the key, and that one is in the station's password manager, under Uploads.
+me	Do we all have that password manager?
+1	You do. Leo and Priya don't yet. You need an invitation from Omar for that, so ask him this week, because without it you can't upload anything.
+1	While it copies, you see how many percent it is. On the studio line that's three or four minutes. If it stops halfway, that's the wifi. Plug in the yellow network cable and start the same line again. It doesn't hurt to do it twice.
+2	What if it says permission denied?
+1	Then you typed the wrong passphrase or you are on another computer. The key is only on the studio computer. You can't do this step from home at the moment.
+1	Okay, it's up. Now the website. You go to admin dot nightjarradio dot org and you log in with your own name. On the left you click Shows, then you pick the show, then New Episode. The title is what the show was about, not the date. Nobody clicks on a date.
+3	How long can the text be?
+1	Three or four sentences. Who was in the studio, what you talked about, and that's it. And if somebody was a guest, you write their name the way they gave it to us. It's on the guest sheet, the paper on the door.
+1	Then File, and you press Pick From Server, and there is the mp3 that we have just copied. Do not press Upload there, because that one puts the whole file into the website itself, and in November the site was down for a day because of that.
+2	Oh, that was that.
+1	That was that. Then the picture. It has to be square, one thousand four hundred by one thousand four hundred, otherwise the podcast apps refuse the episode and nobody tells you. There is a template in Canva, it's called Episode Cover, you only change the title.
+1	Then you press Preview, you play ten seconds, and if you hear something, you press Publish.
+1	Now the podcast. That's the same page, further down. You switch on In Podcast and you pick the short file. Then you wait five minutes and you open nightjarradio dot org slash feed dot xml, and you look if your title is at the top.
+3	And if it isn't?
+1	Then the feed is broken, and nine times out of ten it's an and sign in the title. Write the word and instead, publish it again, and it's fine. The tenth time you call Omar.
+1	The last step is the music list. Every song that was in the show has to go into Playlog, that's playlog dot songoffice dot org. You put in the title, the artist and how many minutes. It has to be in by the end of the month, otherwise the station pays a flat fee, and that's two hundred euros.
+2	Two hundred for each show?
+1	For each month, but still. The host fills in a paper with the songs. If the host forgot, you write to the host the same day, because after a week nobody remembers.
+1	And then you put the wave file on the archive disk. It's the black disk in the drawer, the folder is called Archive, then the show, then the year. And you write your name on the list on the drawer, so we can see who did it.
+me	How full is that disk?
+1	Good question. About eighty percent. We need a second one before summer. I asked the board for the money in December and I haven't heard back. So that's still open.
+3	I can ask Teresa, I see her on Friday anyway.
+1	Oh, that would be great, thank you Priya.
+1	One more thing, live shows. If a show was live from outside, the sound comes from the phone line and it's rough. Don't try to fix it with effects, it only gets worse. Put the words recorded live outdoors in the text and leave it.
+2	Okay.
+1	So who does the first one? The Harbour show on the tenth of January.
+2	I can do it. But only if I have the password manager by then.
+1	Then ask Omar tomorrow. I'll sit next to you and I won't touch anything.
+me	Could you write the ffmpeg line down for us somewhere?
+1	Yes, I'll print it and stick it on the studio computer tonight.
+3	Thanks Nadia. Bye.
+2	Bye everybody.

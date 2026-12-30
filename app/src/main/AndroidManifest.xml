@@ -106,6 +106,14 @@
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/loudspeaker" />
         </service>
 
+        <!-- Writes the notes, in a process of its own: when the graphics chip's driver slips, that one goes and the app stays. -->
+        <service android:name=".work.QuickService" android:exported="false" android:process=":notes" />
+        <!-- The graphics chip's own library, where the phone's maker lets apps use it. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-pixel.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-car.so" android:required="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+
         <service android:name=".work.WorkJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".setup.ReviveJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".work.Morning" android:exported="false" />

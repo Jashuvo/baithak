@@ -81,6 +81,15 @@ data class Chapter(val title: String, val fromMs: Long, val toMs: Long, val poin
 /** One of the main things the call was about: [result] says what came of it, [points] what was said on it, and [ms] how long they were at it, wherever in the call that was. */
 data class Topic(val title: String, val result: String, val points: List<Line>, val ms: Long = 0)
 
+/** One step of some work that was shown in the call: what to do, in order, and in [mind] what to watch out for. */
+data class Step(val title: String, val does: List<Line>, val mind: List<Line> = emptyList())
+
+/** A site, a program, a sheet or a chat that was named: where it is and what for, as far as that was said. */
+data class Tool(val name: String, val where: String, val use: String, val from: List<Int> = emptyList())
+
+/** Something that can go wrong, and what to do then. */
+data class Trouble(val sees: String, val does: String, val from: List<Int> = emptyList())
+
 /** What one person brought to the call: how long they talked, and the weightiest things they said. */
 data class Person(val voice: Int, val ms: Long, val points: List<Line>)
 
@@ -101,6 +110,11 @@ data class CallNotes(
     val points: List<Line> = emptyList(),
     /** The main subjects, each put together from wherever it came up. Empty in notes from before version 3.1; then the chapters stand in for them. */
     val topics: List<Topic> = emptyList(),
+    /** Where somebody showed how something is done: the work step by step, what is needed before, what was named, and what can go wrong. */
+    val steps: List<Step> = emptyList(),
+    val needs: List<Line> = emptyList(),
+    val tools: List<Tool> = emptyList(),
+    val troubles: List<Trouble> = emptyList(),
 ) {
     /** Whether a language model wrote them, in its own words, and not the rules in the words that were said. */
     val told get() = by != "rules"

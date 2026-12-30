@@ -25,8 +25,12 @@ class App : Application() {
     val born = android.os.SystemClock.uptimeMillis()
     val listening by lazy { Listening(this) }
 
+    /** This is not the app but the process beside it, in which only the notes engine lives. */
+    private val aside by lazy { getProcessName().endsWith(":notes") }
+
     override fun onCreate() {
-        super.onCreate(); com.jubayed.baithak.ui.Hue.open(this)
+        super.onCreate(); if (aside) return
+        com.jubayed.baithak.ui.Hue.open(this)
         // None of these sounds or shakes: a phone in a call would let the others hear it.
         val n = getSystemService(NotificationManager::class.java)
         n.createNotificationChannel(NotificationChannel(CALL, getString(R.string.channel_call), NotificationManager.IMPORTANCE_LOW).apply { description = getString(R.string.channel_call_why); setSound(null, null); enableVibration(false); lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE })
@@ -40,7 +44,7 @@ class App : Application() {
     /** Whether the owner is in a call now, noted or not. What this phone plays or shakes then, the others may hear. */
     val talking: Boolean get() = Live.on || audio.mode.let { it == android.media.AudioManager.MODE_IN_CALL || it == android.media.AudioManager.MODE_IN_COMMUNICATION }
 
-    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_BACKGROUND) bench.rest() }
+    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_BACKGROUND && !aside) bench.rest() }
 
     companion object {
         const val CALL = "call"; const val NOTES = "notes"; const val SETUP = "setup"; const val QUIET = "quiet"; const val DUE = "due"

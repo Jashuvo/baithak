@@ -33,16 +33,22 @@ object Json {
         if (lastGood == 0) null else runCatching { read(s.substring(0, lastGood) + stackAtGood.asReversed().joinToString("") { if (it == '{') "}" else "]" }) }.getOrNull()
     }
 
-    private class Reader(val s: String) {
+    /**
+     * What a model wrote as JSON of its own accord: between words of its own or ``` marks, with a comma missing, a
+     * quote mark inside a text, or cut off at the end. What can be read is kept.
+     */
+    fun readLoose(s: String): Any? { val at = s.indexOfFirst { it == '{' || it == '[' }; if (at < 0) return null; return runCatching { read(s.substring(at).trim().removeSuffix("```").trim()) }.getOrElse { runCatching { Reader(s.substring(at), true).value() }.getOrNull() } }
+
+    private class Reader(val s: String, val loose: Boolean = false) {
         var i = 0
         fun skip() { while (i < s.length && s[i].isWhitespace()) i++ }
         fun value(): Any? {
             skip(); require(i < s.length) { "ends too soon" }
             return when (val c = s[i]) {
-                '{' -> { i++; val m = LinkedHashMap<String, Any?>(); skip(); if (s[i] == '}') { i++; return m }
+                '{' -> if (loose) looseMap() else { i++; val m = LinkedHashMap<String, Any?>(); skip(); if (s[i] == '}') { i++; return m }
                     while (true) { skip(); val k = string(); skip(); require(s[i++] == ':'); m[k] = value(); skip(); when (s[i++]) { ',' -> continue; '}' -> return m; else -> error("in an object, at $i") } }
                     @Suppress("UNREACHABLE_CODE") m }
-                '[' -> { i++; val l = ArrayList<Any?>(); skip(); if (s[i] == ']') { i++; return l }
+                '[' -> if (loose) looseList() else { i++; val l = ArrayList<Any?>(); skip(); if (s[i] == ']') { i++; return l }
                     while (true) { l += value(); skip(); when (s[i++]) { ',' -> continue; ']' -> return l; else -> error("in a list, at $i") } }
                     @Suppress("UNREACHABLE_CODE") l }
                 '"' -> string()
@@ -50,13 +56,22 @@ object Json {
                 else -> { val a = i; while (i < s.length && (s[i].isDigit() || s[i] in "+-.eE")) i++; require(i > a) { "'$c' at $a" }; val n = s.substring(a, i); n.toLongOrNull() ?: n.toDouble() }
             }
         }
+        private fun at(c: Char): Boolean { skip(); return i < s.length && s[i] == c }
+        private fun looseMap(): Any { i++; val m = LinkedHashMap<String, Any?>()
+            while (true) { while (at(',')) i++; if (i >= s.length) return m; if (s[i] == '}') { i++; return m }; if (s[i] == ']') return m
+                val k = runCatching { string() }.getOrNull() ?: return m; if (!at(':')) return m; i++; m[k] = runCatching { value() }.getOrElse { i = s.length; return m } } }
+        private fun looseList(): Any { i++; val l = ArrayList<Any?>()
+            while (true) { while (at(',')) i++; if (i >= s.length) return l; if (s[i] == ']') { i++; return l }; if (s[i] == '}') return l
+                l += runCatching { value() }.getOrElse { i = s.length; return l } } }
+        /** Whether the quote mark just before [i] ends its text: a comma, a colon or a bracket comes next, or a new line. */
+        private fun ends(): Boolean { var k = i; while (k < s.length && s[k].isWhitespace()) { if (s[k] == '\n') return true; k++ }; return k >= s.length || s[k] in ",:}]" }
         private fun word(w: String, v: Any?): Any? { require(s.startsWith(w, i)); i += w.length; return v }
         private fun string(): String {
             require(s[i++] == '"') { "a string was due at $i" }
             val o = StringBuilder()
             while (true) {
                 val c = s[i++]
-                if (c == '"') return o.toString()
+                if (c == '"' && (!loose || ends())) return o.toString()
                 if (c != '\\') { o.append(c); continue }
                 when (val e = s[i++]) { 'n' -> o.append('\n'); 't' -> o.append('\t'); 'r' -> o.append('\r'); 'b' -> o.append('\b'); 'f' -> o.append('\u000c'); 'u' -> { o.append(s.substring(i, i + 4).toInt(16).toChar()); i += 4 }; else -> o.append(e) }
             }

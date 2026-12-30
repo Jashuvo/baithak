@@ -10,12 +10,17 @@ import java.util.concurrent.TimeUnit
 
 /** A language model that answers one message at a time. */
 interface Brain : Closeable {
-    /** [grammar] (GBNF) holds the answer to a shape. [onText] hears it grow; returning false stops it there. */
-    fun answer(system: String, user: String, grammar: String?, maxTokens: Int, onText: (String) -> Boolean = { true }): String
+    /**
+     * [grammar] (GBNF) holds the answer to a shape, where the engine can do that. [past] is what was asked and answered
+     * before in the same talk, by turns, which it does not have to read again. [onText] hears it grow; returning false stops it there.
+     */
+    fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String> = emptyList(), onText: (String) -> Boolean = { true }): String
 
     /** How many tokens [text] is, or a safe guess. */
     fun count(text: String): Int
     val context: Int
+    /** Whether it answers as it likes, whatever [answer] is given as a grammar; its answers are then read with patience. */
+    val free: Boolean get() = false
 }
 
 /**
@@ -77,10 +82,10 @@ class LlamaServer(
         return (r?.get("tokens") as? List<*>)?.size ?: (text.length / 2)
     }
 
-    override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, onText: (String) -> Boolean): String {
+    override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean): String {
         running()
         val body = Json.write(buildMap {
-            put("messages", listOf(mapOf("role" to "system", "content" to system), mapOf("role" to "user", "content" to user)))
+            put("messages", listOf(mapOf("role" to "system", "content" to system)) + (past + user).mapIndexed { i, t -> mapOf("role" to if (i % 2 == 0) "user" else "assistant", "content" to t) })
             put("temperature", 0.2); put("seed", 7); put("top_p", 0.9); put("repeat_penalty", 1.05); put("max_tokens", maxTokens); put("stream", true); put("cache_prompt", true)
             if (grammar != null) put("grammar", grammar)
         })

@@ -46,7 +46,7 @@ class Topics(private val sentences: List<Sentence>, private val names: Set<Strin
                 run.clear()
             }
             // A phrase never runs across a comma or a stop.
-            for (chunk in s.text.split(Regex("[,.;:?!।]+"))) {
+            for (chunk in Typed.THING.replace(s.text) { m -> if (ADDRESS.containsMatchIn(m.value)) "," else m.value }.split(Regex("[,.;:?!।]+"))) {
                 for (w in Text.words(chunk)) if (w in Text.STOP || w.all { it.isDigit() } || w in NUMBER_WORDS || Text.stem(w) in names) flush() else run += w
                 flush()
             }
@@ -108,6 +108,8 @@ class Topics(private val sentences: List<Sentence>, private val names: Set<Strin
     }
 
     companion object {
+        /** What somebody types is no subject by itself. */
+        private val ADDRESS = Regex("[/@_]|\\.\\p{Ll}")
         private val TOKEN = Regex("[\\p{L}\\p{N}]+(?:['-][\\p{L}\\p{N}]+)*")
         private val TURNING = Regex("^(?:(?:okay|ok|so|and|great|perfect|thanks|good|alright|right|now|well|yes|yeah)[,. ]+)*(?:the other thing|another thing|one more thing|next(?: up| thing| is|,)|moving on|let's (?:move|go through|talk|start|discuss)|first(?:,| of all| thing| the)|second(?:,|ly)|finally|also,|what about|how about|and (?:the|what about)|regarding|about the|coming to|on the topic|one risk|last thing|before (?:we|i) (?:go|forget)|by the way|speaking of)|^${Text.nfc("(?:আচ্ছা|ঠিক আছে|তাহলে|তো)?[,। ]*(?:প্রথমে|এরপর|তারপর|আরেকটা|আর একটা|এবার|শেষে|আচ্ছা আপনি)")}", RegexOption.IGNORE_CASE)
         private val LEANS = Regex("^(?:it|that|this|they|he|she|then|because|so|but|and|which|also|এটা|সেটা|ওটা|তাহলে|কিন্তু)\\b", RegexOption.IGNORE_CASE)

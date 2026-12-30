@@ -107,8 +107,8 @@ class ScreensTest {
     }
     private fun day() = LocalDateTime.now().withHour(10).withMinute(2)
     /** The notes that the offered model wrote of this very call, as FullerTest.real saved them: -Dbaithak.told=file, in both. */
-    private fun told(c: Call) {
-        val l = System.getProperty("baithak.told")?.let(::File)?.takeIf { it.isFile }?.readLines() ?: return
+    private fun told(c: Call, by: String = "baithak.told") {
+        val l = System.getProperty(by)?.let(::File)?.takeIf { it.isFile }?.readLines()?.filter { it.isNotBlank() } ?: return
         val tasks = l.drop(1).map { it.split('\t') }.map { Task(Owner.valueOf(it[0]), it[2], it[5].split(',').mapNotNull(String::toIntOrNull), com.jubayed.baithak.core.Saved.day(it[3].ifEmpty { null }), it[4] == "true", ownerName = it[1].ifEmpty { null }) }
         app.store.notes(c.id, com.jubayed.baithak.core.Saved.read(l[0], tasks))
     }
@@ -141,6 +141,8 @@ class ScreensTest {
         on("fuller") {
             // The offer of fuller summaries, its download, and notes that a language model has told.
             val old = File(app.filesDir, "models"); for (f in SpeechModel.BEST.pack.files) File(old, SpeechModel.BEST.pack.id + "/" + f).apply { parentFile.mkdirs(); writeText("x") }; prefs("ear", com.jubayed.baithak.core.wire.EarLine.State(1, null, false, "on", false, false, null, null, emptyList())); App.changed(); shoot("$tone-26-home-offer")
+            // Someone with the notes model of an earlier version is offered the faster one.
+            val w = com.jubayed.baithak.core.brain.Fuller.was[0]; File(old, w.id + "/" + w.file).apply { parentFile.mkdirs(); writeText("x") }; App.changed(); shoot("$tone-27-home-faster"); File(old, w.id).deleteRecursively(); App.changed(); settle()
             fun fetch(v: com.jubayed.baithak.data.Models.Fetch?) { com.jubayed.baithak.data.Models::class.java.getDeclaredField("fetch").apply { isAccessible = true }.set(app.bench.models, v); App.changed() }
             a.go(CallPage(a, c.id)); settle(); val f = flow(); f.jump(5, (150 * d).toInt()); shoot("$tone-27-call-facts"); f.jump(f.cells.size - 1, (400 * d).toInt()); shoot("$tone-28-call-end"); a.back(); settle()
             fetch(com.jubayed.baithak.data.Models.Fetch.Going(.42f, false, true)); shoot("$tone-29-home-fetch"); fetch(null)
@@ -162,6 +164,18 @@ class ScreensTest {
             app.store.notes(l.id, n.copy(title = "Launch plan for the new app", overview = listOf(line("The launch moves to January 19, because customers were charged twice in the last test.", 3), line("Farhan fixes the double charge by Friday, and Priya tells the store and marketing about the new date.", 6), line("Who answers customers on the first weekend is still open.", 9)), points = emptyList(), facts = emptyList(), by = "test", topics = topics)); app.store.stage(l.id, Stage.READY); a.go(CallPage(a, l.id)); shoot("$tone-52-call-topics"); flow().jump(flow().index("h-topics"), 0); shoot("$tone-53-topics"); press(words("Payment flow")); shoot("$tone-54-topic-open"); val f = flow(); f.jump(f.index("t3"), 0); shoot("$tone-55-after-topics")
             com.jubayed.baithak.ui.Paper.make(app, app.store.call(l.id)!!, app.store.notes(l.id)!!, app.store.tasks(l.id), app.store.rows(l.id), Sheets("$tone-56-paper")); a.back(); settle()
             app.store.stage(l.id, Stage.READY, Bench.FAILED); a.go(CallPage(a, l.id)); shoot("$tone-57-call-failed"); a.back(); settle(); a.go(PacePage(a)); app.pace.trouble(IllegalStateException("x")); settle(); a.back(); settle(); a.go(PacePage(a)); settle(); flow().let { it.jump(it.cells.size - 1, 0) }; shoot("$tone-58-trouble"); a.back(); settle(); app.store.forget(l.id)
+        }
+        on("guide") {
+            // A call in which somebody shows how something is done: it becomes a document to work from.
+            val h = meeting("handover-call.tsv", "Nightjar Radio", day().plusMinutes(40), group = true); val n = app.store.notes(h.id)!!; app.store.length(h.id, 760_000)
+            fun line(t: String, vararg i: Int) = com.jubayed.baithak.core.Line(t, i.toList())
+            app.store.notes(h.id, n.copy(title = "Getting a show onto the website", overview = listOf(line("A recorded show goes from the studio onto the website and into the podcast, in about 40 minutes for an hour of radio.", 3), line("From February three people take turns, while Nadia is on leave.", 3)), decisions = emptyList(), questions = emptyList(), facts = emptyList(), risks = emptyList(), points = emptyList(), by = "test",
+                needs = listOf(line("The password manager: ask Omar for an invitation this week.", 23), line("The studio computer: the key for the upload is only there.", 26)),
+                tools = listOf(com.jubayed.baithak.core.Tool("Archive disk", "The black disk in the drawer", "Every show as it was recorded", listOf(40)), com.jubayed.baithak.core.Tool("Admin page", "admin.nightjarradio.org", "Putting new episodes online", listOf(27)), com.jubayed.baithak.core.Tool("files.nightjarradio.org", "", "Where the files are uploaded", listOf(21))),
+                steps = listOf(com.jubayed.baithak.core.Step("Make the file small", listOf(line("Open the terminal.", 17), line("Run `ffmpeg -i show-date -b:a 128k new-name.mp3` and wait about two minutes.", 17)), listOf(line("If the file is over 100 MB, the 128 was forgotten: do it again.", 19))), com.jubayed.baithak.core.Step("Put the episode online", listOf(line("Open `admin.nightjarradio.org`, click Shows, pick the show, then New Episode.", 27)))),
+                troubles = listOf(com.jubayed.baithak.core.Trouble("The upload stops halfway", "That is the wifi. Plug in the yellow network cable and start the same line again.", listOf(24))), topics = listOf(com.jubayed.baithak.core.Topic("A second archive disk", "", listOf(line("The disk is about 80% full, and the board has not answered yet.", 42)), 60_000))))
+            told(app.store.call(h.id)!!, "baithak.shown"); a.go(CallPage(a, h.id)); shoot("$tone-60-guide"); for ((k, at) in listOf("h-tools", "h-steps", "s0", "h-troubles", "h-topics").withIndex()) { val i = flow().index(at); if (i >= 0) { flow().jump(i, (150 * d).toInt()); shoot("$tone-6${k + 1}-guide-$at") } }
+            com.jubayed.baithak.ui.Paper.make(app, app.store.call(h.id)!!, app.store.notes(h.id)!!, app.store.tasks(h.id), app.store.rows(h.id), Sheets("$tone-66-paper")); a.back(); settle()
         }
         on("live") {
             val live = meeting("release-call.tsv", "Nadia Rahman", LocalDateTime.now().minusMinutes(12), Stage.LIVE); Live.call = live.id; Live.ear = "x"; Live.ms = 754_000; repeat(200) { val t = it / 17 % 3; Live.level(if (t == 0) .3f + .5f * wobble(it) else 0f, if (t != 0) .3f + .6f * wobble(it * 3) else 0f) }

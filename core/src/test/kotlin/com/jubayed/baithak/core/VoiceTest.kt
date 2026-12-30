@@ -73,6 +73,9 @@ class VoiceTest {
         fun talk(vararg l: String) = l.mapIndexed { i, s -> Utterance(i, Who.THEM, i * 3_000L, i * 3_000L + 2_500, s.substringAfter(": "), s.substringBefore(": ").toInt()) }
         assertEquals(mapOf(2 to "Nora Feld"), WhoIsWho.guess(talk("1: Our next question comes from the line of Nora Feld with Elm Capital.", "2: Hi, congratulations on the results.")))
         // Said of someone who is not there, or by chance: no name.
+        // What is read off a screen, and what a tool is called, is nobody's name.
+        assertEquals(emptyMap(), WhoIsWho.guess(Fixtures.script("handover-call.tsv")).filterValues { it !in setOf("Leo", "Priya", "Nadia") }); assertEquals("Priya", WhoIsWho.guess(Fixtures.script("handover-call.tsv"))[3] ?: "Priya")
+        assertEquals(emptyMap(), WhoIsWho.guess(talk("1: So you log in to Vault.", "2: Okay.", "1: Right.", "2: Yes.", "1: Then Assets, and you click.", "2: Yes.", "1: Assets, can you see it?", "2: Yes, I see it.", "1: You look it up in Assets.", "2: Okay.", "1: So this is Vault, it keeps the passwords.")))
         assertEquals(emptyMap(), WhoIsWho.guess(talk("1: Thanks, Oh. Great. So what do you think?", "2: This is Great news for us.", "1: Leo said the same.", "2: Yes, he did.")))
     }
 

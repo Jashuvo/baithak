@@ -26,6 +26,10 @@ In the app, fetched by tools/libs.sh and by Gradle, not in this repository
   ONNX Runtime 1.28        Copyright Microsoft Corporation. MIT, licenses/onnxruntime.txt, and what it holds itself:
                            licenses/onnxruntime-third-party.txt. The library with its Java half asks for release 1.28.2
                            instead of 1.28.0 (tools/ortver.py); nothing else is changed.
+  LiteRT-LM 0.21.0         Copyright Google LLC. Apache License 2.0. As Google publishes it for Android. It holds, among others,
+                           LiteRT, XNNPACK, Abseil, Protocol Buffers, SentencePiece, RE2, ANTLR, miniaudio, Hugging Face's
+                           tokenizers, MiniJinja and llguidance, under the Apache, BSD, MIT and similar licenses in
+                           licenses/litert-lm-third-party.txt.
   llama.cpp b12939         Copyright 2023-2026 The ggml authors. MIT, licenses/llama.cpp.txt. Stripped of symbols.
   Conscrypt 2.10.0         Copyright 2016 The Android Open Source Project. Apache License 2.0, licenses/conscrypt-NOTICE.txt
   Kotlin 2.4.21            Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors. Apache License 2.0

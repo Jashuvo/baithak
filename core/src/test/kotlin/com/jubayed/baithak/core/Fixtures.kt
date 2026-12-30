@@ -21,6 +21,10 @@ object Fixtures {
 
     fun show(n: CallNotes): String = buildString {
         appendLine("# ${n.title}"); n.overview.forEach { appendLine("  ~ ${it.text}") }
+        if (n.needs.isNotEmpty()) { appendLine("BEFORE YOU START"); n.needs.forEach { appendLine("  - ${it.text}  ${it.from}") } }
+        if (n.tools.isNotEmpty()) { appendLine("TOOLS"); n.tools.forEach { appendLine("  - ${it.name} | ${it.where} | ${it.use}") } }
+        if (n.steps.isNotEmpty()) { appendLine("STEPS"); n.steps.forEachIndexed { i, s -> appendLine("  ${i + 1}. ${s.title}"); s.does.forEach { appendLine("      . ${it.text}  ${it.from}") }; s.mind.forEach { appendLine("      ! ${it.text}  ${it.from}") } } }
+        if (n.troubles.isNotEmpty()) { appendLine("TROUBLES"); n.troubles.forEach { appendLine("  - ${it.sees} | ${it.does}") } }
         if (n.topics.isNotEmpty()) { appendLine("TOPICS"); n.topics.forEach { t -> appendLine("  * ${t.title} (${t.ms / 60_000 + 1} min)"); if (t.result.isNotEmpty()) appendLine("      > ${t.result}"); t.points.forEach { appendLine("      . ${it.text}  ${it.from}") } } }
         appendLine("TASKS"); n.tasks.forEach { appendLine("  [${it.ownerName ?: it.owner}${if (it.agreed) "" else "?"}] ${it.text}  <${it.due?.date ?: ""} ${it.due?.time ?: ""}|${it.due?.said ?: ""}>") }
         appendLine("DECISIONS"); n.decisions.forEach { appendLine("  - ${it.text} <${it.on?.date ?: ""} ${it.on?.time ?: ""}>") }
