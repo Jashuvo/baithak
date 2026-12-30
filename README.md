@@ -33,10 +33,12 @@ All people, calls and figures in the pictures are made up.
 
 ## Installing
 
-1. Download `Baithak-3.2.apk` from [Releases](../../releases) on the phone and open it. Android asks whether to allow apps from this source.
+1. Download `Baithak-3.3.apk` from [Releases](../../releases) on the phone and open it. Android asks whether to allow apps from this source.
 2. Open Baithak and tap **Begin**. It walks you through Wireless debugging and the download of a speech model.
 3. Take the second download too, the language model: it is what sorts a call into its topics or steps. Without it you get sentences picked from the call.
 4. Make a call. When it ends, the notes are there a little later. How long that takes depends on the phone: the graphics chip writes them where that works, else the processor, and a phone that gets warm is given a break. You can close the app meanwhile, it goes on by itself.
+
+On Android 16 and newer the running call and the way to its notes are Live Updates: beside the clock, on the lock screen, and with buttons to pause and stop. Some phone makers leave them out.
 
 It can't be on Google Play, whose rules forbid recording calls this way.
 

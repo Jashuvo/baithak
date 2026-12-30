@@ -19,6 +19,7 @@ import com.jubayed.baithak.core.voice.VoiceModels
 import com.jubayed.baithak.work.CallService
 import com.jubayed.baithak.data.Models
 import com.jubayed.baithak.setup.Helper
+import com.jubayed.baithak.work.LiveUpdate
 import com.jubayed.baithak.work.Morning
 import java.time.LocalTime
 
@@ -44,6 +45,7 @@ class SettingsPage(act: MainActivity) : ListPage(act) {
             if (h.step != Helper.Step.OLD_ANDROID) { val own = rules.keys.filter { it != Callers.PHONE }; row("apps", R.drawable.ic_calls, s(R.string.set_apps), if (own.isEmpty()) s(R.string.set_apps_go) else own.take(4).joinToString(", ") { Apps.label(act, it) }) { act.go(AppsPage(act)) }
                 val sim = rules[Callers.PHONE] ?: "off"; row("sim", R.drawable.ic_call, s(R.string.set_phone), h.ear?.phone?.takeIf { sim != "off" }?.let { s(R.string.set_phone_no, it) } ?: s(howIs(sim))) { ruleSheet(act, Callers.PHONE) { refresh() } } }
             row("helper", R.drawable.ic_get, s(R.string.set_helper), s(when { h.step == Helper.Step.OLD_ANDROID -> R.string.set_helper_old; h.step == Helper.Step.READY && h.ear?.trouble == null -> R.string.helper_ready; h.step == Helper.Step.READY -> R.string.state_refused; h.doing != null -> h.doing!!; else -> R.string.set_helper_off })) { act.go(SetupPage(act)) }
+            val up = LiveUpdate.allowed(act).takeIf { it == true || LiveUpdate.known(act) }; row("now", R.drawable.ic_wave, s(R.string.set_now), s(when (up) { null -> R.string.set_now_old; true -> R.string.set_now_on; else -> R.string.set_now_off })) { if (up != null) runCatching { act.startActivity(LiveUpdate.page(act)) }.onFailure { runCatching { act.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, act.packageName)) } } }
 
             head(R.string.set_speech); row("model", R.drawable.ic_quote, s(R.string.set_model), p.speech?.takeIf(m::has)?.let { s(nameOf(it)) } ?: s(R.string.state_model)) { act.go(SetupPage(act, choose = true)) }
             row("names", R.drawable.ic_edit, s(R.string.set_names), if (r.names == 0) s(R.string.set_names_why) else act.resources.getQuantityString(R.plurals.words, r.names, r.names)) { namesSheet(act) }

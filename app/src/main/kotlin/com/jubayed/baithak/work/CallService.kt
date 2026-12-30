@@ -92,7 +92,7 @@ class CallService : Service() {
 
     private var shown = ""
     /** Redrawn only when its words change: a call lasts long and every update costs. */
-    private fun show() { val n = note(); val k = "${n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)}|${n.extras.getCharSequence(Notification.EXTRA_TITLE)}|${n.extras.getCharSequence(Notification.EXTRA_TEXT)}|${n.actions?.size}|${Live.paused}"; if (k != shown) { shown = k; getSystemService(NotificationManager::class.java).notify(ID, n) } }
+    private fun show() { val n = note(); val k = "${n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)}|${n.extras.getCharSequence(Notification.EXTRA_TITLE)}|${n.extras.getCharSequence(Notification.EXTRA_TEXT)}|${n.actions?.size}|${Live.paused}|${n.extras.getInt(Notification.EXTRA_PROGRESS)}"; if (k != shown) { shown = k; getSystemService(NotificationManager::class.java).notify(ID, n) } }
 
     private fun note(): Notification {
         val live = Live.call?.let(app.store::call)
@@ -104,14 +104,24 @@ class CallService : Service() {
                 val name = live.name
                 b.setContentTitle(if (Live.paused) getString(R.string.live_paused) else if (name != null) getString(R.string.live_with, name) else getString(R.string.live_on))
                 val left = if (name != null) app.store.before(live) else emptyList()
-                val text = when { Live.full -> getString(R.string.live_full); Live.refused -> getString(R.string.live_refused, com.jubayed.baithak.data.Apps.label(this, live.app ?: "")); Live.theirsAlone && live.source == Source.MIC -> getString(R.string.live_silenced); left.isNotEmpty() -> resources.getQuantityString(R.plurals.live_left, left.size, left.size, left[0].task.text.trimEnd('.')); else -> getString(R.string.live_text) }
-                b.setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setWhen(live.began).setShowWhen(true).setUsesChronometer(!Live.paused)
+                val text = when { Live.full -> getString(R.string.live_full); Live.refused -> getString(R.string.live_refused, com.jubayed.baithak.data.Apps.label(this, live.app ?: "")); Live.theirsAlone && live.source == Source.MIC -> getString(R.string.live_silenced); left.isNotEmpty() -> resources.getQuantityString(R.plurals.live_before, left.size, left.size); else -> getString(R.string.live_text) }
+                // What is noted runs beside the clock, without the breaks. Who it is with stays off a lock screen that keeps things private, and what is still open is only counted there.
+                val since = if (Live.ms > 0) System.currentTimeMillis() - Live.ms else live.began
+                b.setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setWhen(since).setShowWhen(!Live.paused).setUsesChronometer(!Live.paused)
+                b.setPublicVersion(Notification.Builder(this, App.CALL).setSmallIcon(R.drawable.ic_note).setColor(getColor(R.color.thread_0)).setOngoing(true).setContentTitle(getString(if (Live.paused) R.string.live_paused else R.string.live_on)).setWhen(since).setShowWhen(!Live.paused).setUsesChronometer(!Live.paused).also { LiveUpdate.of(it, if (Live.paused) getString(R.string.live_paused) else null) }.let { LiveUpdate.built(it, LiveUpdate.allowed(this) == true) })
+                live.app?.let { b.setSubText(com.jubayed.baithak.data.Apps.label(this, it)) }; LiveUpdate.of(b, if (Live.paused) getString(R.string.live_paused) else null)
                 act(R.string.act_mark, MARK); act(if (Live.paused) R.string.act_resume else R.string.act_pause, PAUSE); act(R.string.act_stop, STOP)
             }
             app.bench.models.fetch is Models.Fetch.Going && !app.bench.busy -> { val f = app.bench.models.fetch as Models.Fetch.Going; b.setContentTitle(getString(if (f.fuller) R.string.fetch_fuller else R.string.fetch_going)).setContentText(getString(if (f.waits != 0) f.waits else R.string.fetch_goes_on)).setProgress(100, (f.share * 100).toInt(), false); b.setSubText("${(f.share * 100).toInt()}%") }
-            else -> { val d = app.bench.doing; b.setContentTitle(getString(when (d?.what) { Bench.What.NOTES -> R.string.work_notes; Bench.What.VOICES -> R.string.work_voices; else -> R.string.work_words })).setContentText(d?.let { app.store.call(it.call)?.name } ?: ""); if (d != null) b.setProgress(100, (d.share * 100).toInt(), false) }
+            else -> {
+                val d = app.bench.doing; val title = getString(when (d?.what) { Bench.What.NOTES -> R.string.work_notes; Bench.What.VOICES -> R.string.work_voices; else -> R.string.work_words }); val name = d?.let { app.store.call(it.call)?.name }
+                val left = d?.left?.takeIf { it > 1 }?.let { Said.long(it * 60_000L) }; val cool = d?.what == Bench.What.NOTES && app.bench.cooling
+                b.setContentTitle(title).setContentText(if (cool) getString(R.string.stage_cooling) else if (left == null) name ?: "" else if (name != null) getString(R.string.stage_left, name, left) else getString(R.string.time_left, left)).setShowWhen(false)
+                // Between two calls there is nothing to follow, and nothing stands beside the clock.
+                if (d != null) { val far = LiveUpdate.far(d.what, d.share); LiveUpdate.way(b, this, far); LiveUpdate.of(b, if (cool) null else "$far%") }
+            }
         }
-        return b.build()
+        return LiveUpdate.built(b, LiveUpdate.allowed(this) == true)
     }
 
     companion object {

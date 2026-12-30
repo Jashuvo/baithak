@@ -73,6 +73,12 @@ Whoever has the first model keeps using it until the new one is here; then it is
 
 While a call goes on the app makes no sound, no buzz and no pop-up, and it never writes to anyone. Telling the others that notes are taken is up to the owner; in many places the law asks for it.
 
+## Beside the clock
+
+From Android 16 on, an ongoing notification can ask to be a Live Update: a chip beside the clock and a card on the lock screen. `LiveUpdate` asks for two things only, the running call and the notes that follow it, because Google wants them kept for what somebody started and follows. The chip of a call is a clock that Android moves by itself, so a long call costs no redrawing; the notes show how far they are on the whole way, as a line with a stretch for writing down, telling voices apart and making the notes. The question at the start of a call, a download and finished notes stay ordinary notifications.
+
+What may become one depends on the Android: since late 2025 it takes the wish and no colour over the whole card, while the first Android 16 knew no wish and wanted that colour. So `built` asks the phone (`hasPromotableCharacteristics`) instead of going by a version. On a lock screen that hides private things the card has no name on it, and what is still open from the last call is only counted.
+
 ## The look
 
 White paper, black ink, one typeface (Google Sans, drawn for Latin and Bangla together), and colour only where it says something: gold is you, and everyone you talk to has one flat colour of their own on every page. A call opens on that colour with the one sentence it came to. `ui/Look.kt` holds the colours and sizes, `ui/Shapes.kt` the faces with the app's icon at their corner, `ui/Bits.kt` the controls, `ui/Motion.kt` the springs.
