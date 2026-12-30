@@ -20,6 +20,8 @@ internal class Guide(private val said: List<String>, private val holds: (String,
 
     private val all = said.joinToString("\n").lowercase(); private val tight = all.replace(Regex("[\\s`\"']"), "")
     private val spoken by lazy { said.flatMap { it.split(Regex("\\s+")) } }
+    /** What was said, word by word and two words at a time: "engine x" for nginx. */
+    private val heard by lazy { val w = spoken.map { x -> x.lowercase().filter(Char::isLetterOrDigit) }.filter { it.isNotEmpty() }; (w + w.zipWithNext { a, b -> a + b }).toSet() }
     private val words = said.flatMap { Text.words(it).flatMap { w -> listOf(w) + w.split('.', '-', '\'') } }.toSet()
     private val things = said.flatMap { Typed.THING.findAll(it).map { m -> m.value.trimEnd('.', ',', ':') } }.distinct()
 
@@ -27,14 +29,16 @@ internal class Guide(private val said: List<String>, private val holds: (String,
     fun ask(): String = STEPS.replace("{before}", if (steps.isEmpty()) "" else "These steps are written down already: ${steps.takeLast(14).joinToString("; ") { it.title }}. Go on after them, and write again only what is new or was done differently. ")
 
     /** What of the model's words about addresses and commands was really said. One letter wrong is put right; what nobody said goes, and with it the line. */
-    private fun true_(line: String): String? {
-        var t = line
+    private fun true_(l: String): String? {
+        val line = APART.replace(l) { m -> if (Typed.COMMAND.matches(m.groupValues[1].substringBefore(' ')) || m.groupValues[1].any { it in "./@:-=|" }) m.value else m.groupValues[1] + " `" + m.groupValues[2] + "`" }; var t = line
         for (m in Regex("`([^`]{2,160})`").findAll(line).toList().asReversed()) { val put = known(m.groupValues[1]) ?: return null; t = t.replaceRange(m.range, "`$put`") }
         for (m in Typed.THING.findAll(line).toList()) { val w = m.value.trimEnd('.', ',', ':'); if ('`' in line && Regex("`[^`]*" + Regex.escape(w) + "[^`]*`").containsMatchIn(line) || w.none { it == '.' || it == '/' || it == '_' }) continue; if (known(w) == null) return null }
         return t
     }
     private fun known(s: String): String? {
-        val low = s.lowercase(); if (low in all || ' ' !in s && !s.startsWith('-') && low in tight) return s
+        val low = s.lowercase(); if ('|' in s) { val bits = s.split('|').map { it.trim() }; return if (bits.all { b -> b.isNotEmpty() && known(b).let { it != null } }) bits.joinToString(" | ") { known(it)!! } else null }; if (low in all || !s.startsWith('-') && (' ' !in s || low.length > 7) && low.replace(" ", "") in tight) return s
+        // Nobody said "sudo", but what follows it was said.
+        if (low.startsWith("sudo ") && "sudo" !in words) return known(s.drop(5).trim())
         // A command that nobody named is the model's own.
         val of = s.split(' '); if ((Typed.COMMAND.matches(of[0]) || of.any { SWITCHED.matches(it) }) && of[0].lowercase().trim('.', '/') !in words) return null
         // A command is taken as it was said, where something close to it was: "su -i stock" for "su - stock".
@@ -42,10 +46,13 @@ internal class Guide(private val said: List<String>, private val holds: (String,
             val near = (0 until spoken.size - 1).filter { spoken[it].equals(of[0], true) }.flatMap { i -> (maxOf(2, of.size - 1)..of.size + 1).mapNotNull { n -> spoken.subList(i, minOf(spoken.size, i + n)).joinToString(" ").trimEnd('.', ',', '?', ';', ':', ')') } }.maxByOrNull { alike(it.lowercase(), low) }
             if (near != null && alike(near.lowercase(), low) >= .78) return near
         }
+        // What the command is told to do has to have been said too, or something that sounds like it.
+        if (Typed.COMMAND.matches(of[0])) for (w in of.drop(1)) { val l = w.lowercase(); if (l.length > 3 && l.all { it.isLetter() } && l !in words && l !in tight && heard.none { alike(it, l) >= .6 }) return null }
         // A name in the model's own words, with nothing typed in it, is judged with the rest of its line.
         val typed = Typed.THING.findAll(s).toList(); if (typed.isEmpty()) return s
         var t = s; for (m in typed.asReversed()) { val w = m.value; if (w.lowercase() in all && !w.startsWith('-')) continue
             if (w.startsWith('-')) { val same = things.firstOrNull { it.startsWith('-') && it.trimStart('-').equals(w.trimStart('-'), true) }; if (same != null || w.trimStart('-').lowercase().let { it.length > 1 && it in words }) { t = t.replaceRange(m.range, same ?: w); continue } }
+            if (w.startsWith('/')) things.firstOrNull { it.startsWith('/') && it.substringAfterLast('/').equals(w.substringAfterLast('/'), true) }?.let { t = t.replaceRange(m.range, it); continue }
             val near = things.maxByOrNull { alike(it.lowercase(), w.lowercase()) }?.takeIf { alike(it.lowercase(), w.lowercase()) >= .8 } ?: if (made(w)) continue else return null; t = t.replaceRange(m.range, near) }
         return t
     }
@@ -57,9 +64,13 @@ internal class Guide(private val said: List<String>, private val holds: (String,
         var p = IntArray(b.length + 1) { it }; for (i in a.indices) { val c = IntArray(b.length + 1); c[0] = i + 1; for (j in b.indices) c[j + 1] = minOf(p[j + 1] + 1, c[j] + 1, p[j] + if (a[i] == b[j]) 0 else 1); p = c }
         return 1 - p[b.length].toDouble() / maxOf(a.length, b.length)
     }
-    private fun line(s: String): Line? { val t = true_(s.trim().trim('*').trim())?.takeIf { it.length > 5 } ?: return null; val bare = t.replace("`", "")
+    internal fun line(s: String, share: Double = .5): Line? { val t = true_(evenly(s.trim()))?.takeIf { it.length > 5 } ?: return null; val bare = t.replace("`", "").replace("**", "")
         // Said in the model's own words, but with what was typed or a figure in it that was: that is found again in fewer of them.
-        if (!holds(bare, if ('`' in t && Typed.THING.containsMatchIn(t) || Check.figuresIn(t).any { it.length > 1 }) .2 else .5)) return null; return Line(finish(t), place(t.replace("`", ""))) }
+        if (!holds(bare, if ('`' in t && Typed.THING.containsMatchIn(t) || Check.figuresIn(t).any { it.length > 1 }) .2 else share)) return null; return Line(finish(t), place(bare)) }
+    /** Without a mark for bold that has no other half, and without one around the whole line. */
+    private fun evenly(s: String): String { val n = s.windowed(2).count { it == "**" }; return if (n % 2 == 1 || s.startsWith("**") && s.trimEnd('.').endsWith("**") && n == 2) s.replace("**", "").trim() else s }
+    /** The same as text: what of it was really said, or null. */
+    internal fun said(s: String): String? { val t = true_(evenly(s))?.takeIf { it.length > 3 } ?: return null; return if (holds(t.replace("`", "").replace("**", ""), if ('`' in t && Typed.THING.containsMatchIn(t) || Check.figuresIn(t).any { it.length > 1 }) .2 else .4)) t else null }
     private fun same(a: String, b: String) = Text.overlap(Text.content(a), Text.content(b)) >= .75
     /** The same step once more, and not a short one whose words stand in a longer one too: "Select the show." */
     private fun again(a: String, b: String): Boolean { val x = Text.content(a).toSet().size; val y = Text.content(b).toSet().size; return same(a, b) && maxOf(x, y) <= minOf(x, y) * 2 }
@@ -104,12 +115,12 @@ internal class Guide(private val said: List<String>, private val holds: (String,
     }
     /** The cells of a row, however the model drew it: with | between them as it was asked to, or as "name: address - what for". */
     private fun cells(l: String): List<String> = (if ('|' in l) l.split("|") else Regex("^(.{2,60}?)(?:: | [-–—] )(.+)$").find(l)?.let { listOf(it.groupValues[1]) + it.groupValues[2].split(Regex(" [-–—] "), 2) } ?: listOf(l)).map { it.trim().trim('"').trim() }.let { c -> c.ifEmpty { listOf("") } }
-    private fun tool(c: List<String>) {
+    internal fun tool(c: List<String>, asked: Boolean = false) {
         fun none(s: String) = s.trim().trim('-', '.').let { if (it.length < 2 || NOTHING.containsMatchIn(it) || it.equals("none", true)) "" else it }
         val name = true_(none(c[0]))?.replace("`", "")?.replace("**", "") ?: return; if (name.isEmpty() || name.startsWith('/') || Regex("^(?:sudo|systemctl|df|cat|tail|ls|cd|ssh|vi|grep|ps)\\b").containsMatchIn(name) || Text.words(name).none { it in all }) return
         // Of two cells the second is a place only when it sounds like one: "Excel sheet on SharePoint", but not "asset list".
-        val rest = c.drop(1).filter(String::isNotBlank); val at = rest.indexOfFirst { !FOR.containsMatchIn(it) && (it.contains('`') || PLACE.containsMatchIn(it)) }
-        var where = if (at < 0) "" else none(rest[at]).let { true_(it) ?: "" }; val use = none(rest.filterIndexed { i, _ -> i != at }.lastOrNull().orEmpty().replace(FOR, "").replaceFirstChar(Char::lowercase)).takeIf { holds(it, .5) } ?: ""; if (where.count { it == '`' } == 2) where = where.replace("`", ""); if (where.equals(name, true)) where = ""
+        val rest = c.drop(1).filter(String::isNotBlank); val at = if (asked) (if (c.getOrElse(1) { "" }.isBlank() || DOING.containsMatchIn(c[1])) -1 else 0) else rest.indexOfFirst { !FOR.containsMatchIn(it) && (it.contains('`') || PLACE.containsMatchIn(it)) }
+        var where = if (at < 0) "" else none(rest[at]).let { true_(it) ?: "" }; val use = none((if (asked) c.getOrElse(2) { "" } else rest.filterIndexed { i, _ -> i != at }.lastOrNull().orEmpty()).replace(FOR, "").replaceFirstChar(Char::lowercase)).takeIf { holds(it, .5) } ?: ""; if (where.count { it == '`' } == 2) where = where.replace("`", ""); if (where.equals(name, true)) where = ""
         // "Password" and "go ahead" are no tools. What has no address has a name of its own, or comes up again and again.
         if (where.isEmpty() && (GENERIC.matches(name) || name.none { it.isUpperCase() || it.isDigit() || it == '.' } && Regex("\\b" + Regex.escape(name.lowercase()) + "\\b").findAll(all).count() < 3)) return
         // Named again, for another use: one line for both.
@@ -146,12 +157,15 @@ internal class Guide(private val said: List<String>, private val holds: (String,
         fun score(lines: List<String>): Double = 100.0 * lines.sumOf { SHOWS.findAll(it).count() } / maxOf(1, lines.sumOf { Text.words(it).size })
 
         private val HOST = Regex("(?<![\\w@./-])(?:https?://)?[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:com|net|org|io|dev|app|ai|gov|edu|us|uk|bd|in|co|cloud|local|internal|lan)(?![\\w-])(?:/[\\w./-]*\\w)?", RegexOption.IGNORE_CASE)
+        private val APART = Regex("`([^`]*[A-Za-z]) ((?:https?://)?(?:[a-z0-9-]+\\.)+[a-z]{2,}(?:/[^` ]*)?)`")
         private val SWITCHED = Regex("--?[a-zA-Z].*")
         private val WHAT_FOR = Regex("^(?:where|what|how|which|who|when|used|for|to)\\b", RegexOption.IGNORE_CASE)
         private val PLACE = Regex("[./@]|\\b(?:on|in|at|under|from|inside|folder|site|page|tab|channel)\\b", RegexOption.IGNORE_CASE)
         private val FOR = Regex("^(?:it is |this is )?(?:used |needed )?(?:for |to )(?=\\w)|^used by ", RegexOption.IGNORE_CASE)
         /** Not a thing to do, but only that it is bad. */
         private val SORRY = Regex("^(?:this|it|that) (?:was|is|has been) (?:a|an) (?:\\w+ )?(?:problem|issue|error|mistake)\\b", RegexOption.IGNORE_CASE)
+        /** What somebody does there, and no place. */
+        private val DOING = Regex("^(?:select|choose|click|pick|press|scroll|enter|type|use this|do not|don't|word it|put|save|contains?|used|for )\\b", RegexOption.IGNORE_CASE)
         private val GENERIC = Regex("(?:the )?(?:password|user ?name|user|id|ip(?: address)?|name|server|servers|database|account|description|completion.*|installation|url|link|email)", RegexOption.IGNORE_CASE)
         /** The words of the question, copied. */
         private val TOLD = Regex("one per line|like this:|^\\W*accounts, groups, access|first what it is and|ask at the desk|where to find it|what you see|every line once", RegexOption.IGNORE_CASE)

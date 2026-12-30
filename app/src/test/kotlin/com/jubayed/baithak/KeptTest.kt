@@ -99,7 +99,20 @@ class KeptTest {
         val u = android.net.Uri.parse("content://${app.packageName}.paper/" + android.net.Uri.encode(f.name)); app.contentResolver.openInputStream(u).use { assertEquals('O'.code, it!!.read()) }
         // Robolectric has no PDF of its own: the pages are drawn on pictures instead.
         val sheets = ArrayList<android.graphics.Bitmap>(); val on = object : Paper.Press { override fun page(number: Int): android.graphics.Canvas { val b = android.graphics.Bitmap.createBitmap(Paper.W * 2, Paper.H * 2, android.graphics.Bitmap.Config.ARGB_8888); b.eraseColor(-1); sheets += b; return android.graphics.Canvas(b).apply { scale(2f, 2f) } }; override fun write(to: java.io.OutputStream) = to.write("%PDF".toByteArray()) }
-        val p = Paper.make(app, s.call(c.id)!!, s.notes(c.id)!!, s.tasks(c.id), s.rows(c.id).filter { it.text != null }, on); assertTrue(p.name, p.name.endsWith(".pdf")); assertFalse("only one waits at a time", f.exists()); assertTrue(sheets.size in 1..3)
+        val p = Paper.make(app, s.call(c.id)!!, s.notes(c.id)!!, s.tasks(c.id), on); assertTrue(p.name, p.name.endsWith(".pdf")); assertFalse("only one waits at a time", f.exists()); assertTrue(sheets.size in 1..3)
+        // Kept in the phone's Downloads, where every app finds it; what was only half written there goes again.
+        class Shelf : android.content.ContentProvider() {
+            var put: android.content.ContentValues? = null; var ready = false; var gone = false; var full = false; val file = File(app.cacheDir, "kept.pdf")
+            override fun onCreate() = true
+            override fun insert(u: android.net.Uri, v: android.content.ContentValues?): android.net.Uri { put = v; return android.net.Uri.withAppendedPath(u, "7") }
+            override fun openFile(u: android.net.Uri, mode: String): android.os.ParcelFileDescriptor { if (full) throw java.io.FileNotFoundException("no room"); return android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.parseMode("rwt") or android.os.ParcelFileDescriptor.MODE_CREATE) }
+            override fun update(u: android.net.Uri, v: android.content.ContentValues?, a: String?, b: Array<out String>?): Int { ready = v!!.getAsInteger("is_pending") == 0; return 1 }
+            override fun delete(u: android.net.Uri, a: String?, b: Array<out String>?): Int { gone = true; return 1 }
+            override fun getType(u: android.net.Uri) = "application/pdf"; override fun query(u: android.net.Uri, a: Array<out String>?, b: String?, c: Array<out String>?, d: String?): android.database.Cursor? = null
+        }
+        val shelf = Shelf(); shelf.attachInfo(app, android.content.pm.ProviderInfo().apply { authority = "media"; grantUriPermissions = true; exported = true }); org.robolectric.shadows.ShadowContentResolver.registerProviderInternal("media", shelf); val at = Paper.keep(app, p); assertTrue("$at", at.toString().startsWith("content://media/")); assertTrue(shelf.ready); assertEquals("%PDF", shelf.file.readText())
+        assertEquals(p.name, shelf.put!!.getAsString("_display_name")); assertEquals("Download/Baithak", shelf.put!!.getAsString("relative_path")); assertEquals("application/pdf", shelf.put!!.getAsString("mime_type"))
+        shelf.full = true; assertTrue(runCatching { Paper.keep(app, p) }.isFailure); assertTrue("what is half there goes", shelf.gone)
         sheets.forEachIndexed { i, b -> File(System.getProperty("shots"), "paper-$i.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
     }
 }

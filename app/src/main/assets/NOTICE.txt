@@ -18,7 +18,7 @@ The way the first one is run follows sherpa-onnx, written anew. Apache License 2
 Summaries
 LiteRT-LM, by Google. Apache License 2.0. It holds, among others, LiteRT, XNNPACK, Abseil, Protocol Buffers, SentencePiece, RE2, ANTLR, miniaudio, tokenizers by Hugging Face, MiniJinja and llguidance, under licenses of the Apache, BSD and MIT kind
 llama.cpp and ggml, by the ggml authors. MIT License
-Gemma 4 E2B, by Google. Apache License 2.0. Downloaded only if you choose it
+Gemma 4 E2B or E4B, by Google. Apache License 2.0. Downloaded only if you choose it
 
 Hearing both sides of a call
 The way in was worked out by JemRec, by jemcik, and the start-up of a program outside an app by scrcpy, by Genymobile and Romain Vimont. Both Apache License 2.0. The code here was written anew after them.

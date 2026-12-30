@@ -65,7 +65,7 @@ class LivePage(act: MainActivity) : Page(act, act.night) {
     private var typing = false
     /** On a small screen, or with large letters, the words said come before everything else. */
     private val tight get() = stage.height < dp(720) || act.resources.configuration.fontScale > 1.3f
-    private fun lines() { val x = r; val room = !typing && !(tight && x?.rows?.isNotEmpty() == true); card.here = !typing; before.here = room && x != null && x.before.isNotEmpty(); there.here = room && x != null && (x.call.group || x.inIt.isNotEmpty()) }
+    private fun lines() { val x = r; val room = !typing && !(tight && x?.rows?.isNotEmpty() == true); card.here = !typing; before.here = room && x != null && x.before.isNotEmpty(); there.here = room && app.prefs.apart && x != null && (x.call.group || x.inIt.isNotEmpty()) }
     override fun shown() { act.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); beat.run() }
     override fun hidden() { act.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); if (::jot.isInitialized) write(); view.removeCallbacks(beat) }
     private var left = false; private var turn = 0

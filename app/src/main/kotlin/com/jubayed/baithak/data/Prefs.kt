@@ -25,7 +25,7 @@ class Prefs(context: Context) {
     /** Whether the words are written while the call goes on, or after it. */
     var live: Boolean get() = p.getBoolean("live", true); set(v) = put("live", v)
     /** Whether the others are told apart by their voices after a call. */
-    var apart: Boolean get() = p.getBoolean("apart", true); set(v) = put("apart", v)
+    var apart: Boolean get() = p.getBoolean("tellApart", false); set(v) = put("tellApart", v)
     /** The message that tells the others about the notes. */
     var tell: String get() = p.getString("tell", null) ?: ""; set(v) = put("tell", v.trim().ifEmpty { null })
     /** When in the morning it says what is due, in minutes of the day, or -1 for never. */
@@ -36,9 +36,11 @@ class Prefs(context: Context) {
     val port: Int get() = p.getInt("port", 0).takeIf { it != 0 } ?: (30_000 + SecureRandom().nextInt(25_000)).also { put("port", it) }
     val secret: ByteArray get() = p.getString("secret", null)?.unhex() ?: ByteArray(32).also { SecureRandom().nextBytes(it); put("secret", it.hex()) }
 
-    /** Whether the language model, once it is here, writes the summaries. */
     /** What runs the notes model on this phone: its build and the app's, then gpu, cpu or none. Empty while that has not been tried. */
     var chip: String get() = p.getString("chip", "")!!; set(v) { p.edit().putString("chip", v).commit() }
+    /** The file of a notes model that neither chip of this phone runs, so that a smaller one does the work. */
+    var broken: String get() = p.getString("broken", "")!!; set(v) { p.edit().putString("broken", v).commit() }
+    /** Whether the language model, once it is here, writes the summaries. */
     var fuller: Boolean get() = p.getBoolean("fuller", true); set(v) = put("fuller", v)
     /** The offer of it was answered with no: it is not made again by itself. */
     var fullerNo: Boolean get() = p.getBoolean("fullerNo", false); set(v) = put("fullerNo", v)

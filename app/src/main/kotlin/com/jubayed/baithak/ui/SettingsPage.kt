@@ -78,8 +78,8 @@ class SettingsPage(act: MainActivity) : ListPage(act) {
     private fun brainSheet() = Sheet.show(stage) {
         val m = app.bench.models; val p = app.prefs; val going = (m.fetch as? Models.Fetch.Going)?.fuller == true; title(s(R.string.set_brain)); text(s(R.string.set_brain_text))
         if (going) row(R.drawable.ic_close, s(R.string.fuller_stop)) { p.getting = null; m.cancel() }
-        else if (m.brain == null && m.canFuller) row(R.drawable.ic_get, s(R.string.fuller_link), s(R.string.fuller_link_why, Tell.gb(Fuller.pack.bytes))) { getFuller(act) }
-        else if (m.older && m.canFuller) row(R.drawable.ic_get, s(R.string.fuller_better), s(R.string.fuller_better_text, Tell.gb(Fuller.pack.bytes))) { getFuller(act) }
+        else if (m.brain == null && m.canFuller) row(R.drawable.ic_get, s(R.string.fuller_link), s(R.string.fuller_link_why, Tell.gb(m.offered.bytes))) { getFuller(act) }
+        else if (m.older && m.canFuller) row(R.drawable.ic_get, s(m.why.first), s(m.why.second, Tell.gb(m.offered.bytes))) { getFuller(act) }
         else if (m.brain == null) text(s(R.string.fuller_small), act.look.bad)
         if (m.brain != null) { row(R.drawable.ic_spark, s(R.string.fuller_use), on = p.fuller) { p.fuller = !p.fuller; App.changed() }; if (p.fuller) row(R.drawable.ic_again, s(R.string.fuller_again), s(R.string.fuller_again_why)) { app.bench.fullerNow(); CallService.start(act, CallService.WORK) } }
         if (!going) row(R.drawable.ic_file, s(if (m.own == null) R.string.set_brain_add else R.string.set_brain_other)) { act.pickBrain() }

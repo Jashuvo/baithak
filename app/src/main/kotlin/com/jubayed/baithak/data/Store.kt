@@ -90,7 +90,9 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "baithak.d
 
     // Calls
 
-    private fun call(c: Cursor) = Call(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getInt(4) == 1, c.getLong(5), c.getLong(6), Source.valueOf(c.getString(7)), c.getInt(8) == 1, Stage.valueOf(c.getString(9)), c.getString(10), c.getInt(11) == 1, c.getString(12), c.getString(13), c.getInt(14), named(c.getString(15)).associate { it.first to it.second }, named(c.getString(15)).filter { !it.third }.map { it.first }.toSet(), c.getString(16), c.getInt(17) == 1)
+    /** Where far too many voices were told apart, what they were taken to be called is worth nothing either. */
+    private fun names(c: Cursor) = named(c.getString(15)).filter { it.third || c.getInt(14) <= com.jubayed.baithak.ui.Tell.CROWD }
+    private fun call(c: Cursor) = Call(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getInt(4) == 1, c.getLong(5), c.getLong(6), Source.valueOf(c.getString(7)), c.getInt(8) == 1, Stage.valueOf(c.getString(9)), c.getString(10), c.getInt(11) == 1, c.getString(12), c.getString(13), c.getInt(14), names(c).associate { it.first to it.second }, names(c).filter { !it.third }.map { it.first }.toSet(), c.getString(16), c.getInt(17) == 1)
     /** "2+Priya" is a name the owner gave, "3?Tanvir" one that was picked up. */
     private fun named(s: String?): List<Triple<Int, String, Boolean>> = s?.lines().orEmpty().mapNotNull { l -> val i = l.indexOfFirst { it == '+' || it == '?' }; if (i < 1) null else Triple(l.substring(0, i).toInt(), l.substring(i + 1), l[i] == '+') }
     fun calls(where: String = "1", vararg args: Any?): List<Call> = list("SELECT $CALL FROM call WHERE hidden=0 AND $where ORDER BY began DESC", *args, make = ::call)

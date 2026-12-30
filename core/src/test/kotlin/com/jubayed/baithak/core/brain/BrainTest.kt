@@ -61,7 +61,7 @@ class BrainTest {
         assertEquals(30, book.due?.date?.dayOfMonth); assertEquals("Write the runbook for both migration steps and send it to Nadia", book.text, "the day stands under it already")
         assertTrue(n.tasks.none { it.ownerName == "Michael" }, "a person nobody named")
         assertEquals(29, n.tasks.first { it.text.contains("approval email") }.due?.date?.dayOfMonth, "the rules knew the day"); assertTrue(n.tasks.none { "Agree" in it.text || "Hear" in it.text }, "what is only talk, and what nobody promised, is no to-do: ${n.tasks}"); assertTrue(n.tasks.any { "login page" in it.text }, "a promise with a day stays"); assertTrue(n.tasks.none { it.text == "Add it to the runbook" }, "what cannot be understood by itself does not")
-        assertEquals(listOf("Database migration", "Server budget"), n.chapters.map { it.title }); assertEquals(listOf(f), n.chapters[1].points.single().from, "the model named the wrong line; the words say which it was"); assertEquals("The migration runs in two steps, on Thursday and Saturday night.", n.gist())
+        assertEquals(listOf("Database migration", "Server budget"), n.chapters.map { it.title }); assertEquals(listOf(f), n.chapters[1].points.single().from, "the model named the wrong line; the words say which it was"); assertEquals(n.title, n.gist()); assertEquals("The migration runs in two steps, on Thursday and Saturday night.", n.copy(title = "").gist())
         assertEquals(1, n.decisions.count { it.text.contains("4 servers") || it.text.contains("four servers") }, n.decisions.toString())
         assertEquals(1, n.questions.count { it.text.contains("renew") }, n.questions.toString())
     }

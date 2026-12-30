@@ -125,7 +125,7 @@ class Home(act: MainActivity, first: Int = 0) : Page(act) {
     /** The model that writes fuller summaries: offered once there is a call to see it on, and out of the way after an answer. */
     private fun offer(r: Read): Cell? {
         val m = app.bench.models; if (from != null || app.prefs.fullerNo || !m.offers || m.fetch != null || r.state !in calm || SpeechModel.entries.none(m::has) || r.lines.none { it.call.stage == Come.READY }) return null
-        val old = m.older; return Cell("ask", "fuller", old, make = { AskCard(it) }) { v -> (v as AskCard).show(R.drawable.ic_spark, s(if (old) R.string.fuller_better else R.string.set_brain), s(if (old) R.string.fuller_better_text else R.string.fuller_text, Tell.gb(Fuller.pack.bytes)), s(R.string.fuller_get), s(R.string.fuller_no) to { app.prefs.fullerNo = true; App.changed() }) { getFuller(act) } }
+        val old = m.older; return Cell("ask", "fuller", old, make = { AskCard(it) }) { v -> (v as AskCard).show(R.drawable.ic_spark, s(if (old) m.why.first else R.string.set_brain), s(if (old) m.why.second else R.string.fuller_text, Tell.gb(m.offered.bytes)), s(R.string.fuller_get), s(R.string.fuller_no) to { app.prefs.fullerNo = true; App.changed() }) { getFuller(act) } }
     }
 
     private fun task(j: Job, today: LocalDate, where: String, block: Place?, day: Boolean, last: Boolean = false) = Cell(if (block != null) "gold" else "task", where to j.id, listOf(j, today, block, day), make = { TaskRow(it, gold = block != null) }) { v -> (v as TaskRow).apply { if (block != null) stand(block); show(j, today, who = !Tell.mine(j.task), with = true, day = day); ticked = { x, on -> tickTask(act, x, on) }; open = { taskSheet(act, it) }; held = { taskSheet(act, it) } } }
@@ -182,13 +182,13 @@ class Home(act: MainActivity, first: Int = 0) : Page(act) {
 }
 
 /** One tap for the model that writes fuller summaries: it comes by itself, is checked, and is put to use. */
-fun getFuller(act: MainActivity) { val m = act.app.bench.models; fun go() { act.app.prefs.fuller = true; act.app.prefs.fullerNo = false; CallService.fetch(act.app, m.packs(Fuller.pack.id)) }
-    if (m.onMobileData) Sheet.ask(act.stage, act.getString(R.string.model_mobile_title), act.getString(R.string.fuller_mobile, Tell.gb(Fuller.pack.bytes)), act.getString(R.string.model_anyway), bad = false) { go() } else go() }
+fun getFuller(act: MainActivity) { val m = act.app.bench.models; fun go() { act.app.prefs.fuller = true; act.app.prefs.fullerNo = false; CallService.fetch(act.app, m.packs(m.offered.id)) }
+    if (m.onMobileData) Sheet.ask(act.stage, act.getString(R.string.model_mobile_title), act.getString(R.string.fuller_mobile, Tell.gb(m.offered.bytes)), act.getString(R.string.model_anyway), bad = false) { go() } else go() }
 
 /** What to do with a call from outside its own page. */
 fun callSheet(act: MainActivity, c: Call) = Sheet.show(act.stage) {
     val s = act.app.store; title(Tell.name(act, c)); text(Tell.up(Said.day(c.day, LocalDate.now())) + ", " + Tell.time(act, c.info.began.toLocalTime()) + (c.title?.let { ". $it" } ?: ""))
-    if (c.title != null) row(R.drawable.ic_share, act.getString(R.string.share_notes)) { Desk.read({ s.notes(c.id)?.let { Share.text(c.info, it, said = s.transcript(c.id)) } }) { t -> if (t != null) act.send(t) } }
+    if (c.title != null) row(R.drawable.ic_share, act.getString(R.string.share_notes)) { Desk.read({ s.notes(c.id)?.let { Share.text(c.info, it) } }) { t -> if (t != null) act.send(t) } }
     if (c.name != null) row(R.drawable.ic_person, act.getString(R.string.all_with, c.name)) { act.go(PersonPage(act, c.name)) }
     row(R.drawable.ic_edit, act.getString(if (c.name == null) R.string.call_name_add else R.string.call_name)) { Sheet.type(act.stage, act.getString(R.string.call_name), c.name ?: "") { n -> Desk.does { s.name(c.id, n, c.group) } } }
     row(R.drawable.ic_bin, act.getString(R.string.call_delete), bad = true) { dropCall(act, c.id) }

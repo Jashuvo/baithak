@@ -23,6 +23,8 @@ import java.time.ZoneId
 
 /** Words that several pages say the same way. */
 object Tell {
+    /** More voices than this in one call were not told apart but mixed up: then only names that the owner gave are shown. */
+    const val CROWD = 8
     fun name(c: Context, call: Call): String = call.name ?: call.people.toSortedMap().values.map { it.substringBefore(' ') }.takeIf { it.isNotEmpty() }?.let { it.take(3).joinToString(", ") } ?: c.getString(when (call.source) { Source.CALL -> R.string.name_call; Source.MIC -> R.string.name_mic; Source.FILE -> R.string.name_file })
     fun time(c: Context, t: LocalTime): String = if (android.text.format.DateFormat.is24HourFormat(c)) "%d:%02d".format(t.hour, t.minute) else Said.time(t)
     fun day(c: Context, w: When, today: LocalDate?): String = Said.day(w.date, today) + (w.time?.let { ", " + time(c, it) } ?: "")
@@ -48,7 +50,7 @@ object Tell {
         else -> null
     } }
     /** What someone in a call is called there; null when nobody can know who is talking. */
-    fun label(c: Context, call: Call, voice: Int): String? = when { call.flat -> null; voice == 0 -> c.getString(R.string.owner_me); call.people[voice] != null -> call.people[voice]; call.voices > 1 -> c.getString(R.string.speaker_n, voice); else -> call.info.them }
+    fun label(c: Context, call: Call, voice: Int): String? = when { call.flat -> null; voice == 0 -> c.getString(R.string.owner_me); call.people[voice] != null -> call.people[voice]; call.voices > CROWD -> null; call.voices > 1 -> c.getString(R.string.speaker_n, voice); else -> call.info.them }
     fun short(c: Context, call: Call, voice: Int): String? = label(c, call, voice)?.let { if (voice in call.people || call.voices <= 1 && voice == 1 && call.name != null) call.info.short(voice) else it }
 
     fun owner(c: Context, j: Job): String = when (j.task.owner) { Owner.ME -> c.getString(R.string.owner_me); Owner.THEM -> j.task.ownerName ?: j.name?.substringBefore(' ') ?: c.getString(R.string.owner_them); Owner.BOTH -> c.getString(R.string.owner_both); Owner.OTHER -> j.task.ownerName ?: c.getString(R.string.owner_someone) }

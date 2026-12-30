@@ -27,7 +27,7 @@ import com.jubayed.baithak.core.Utterance
 class Scribe(private val brain: Brain, private val info: CallInfo, private val transcript: List<Utterance>, private val draft: CallNotes, private val jots: List<String> = emptyList()) {
     private val bangla = Text.isBangla(transcript.joinToString(" ") { it.text })
     private val dates = Dates(info.began)
-    private val check = Check(transcript, info, jots)
+    internal val check = Check(transcript, info, jots)
     private val place = transcript.withIndex().associate { it.value.id to it.index }
 
     /** A stretch of the call on one subject, as one reading found it, and how long they were at it. */
@@ -219,12 +219,15 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
     private fun result(x: Map<*, *>, from: List<Int>?): String? = (x["result"] as? String)?.trim()?.let(::uncut)?.takeIf { it.length > 12 && !EMPTY.containsMatchIn(it) && check.holds(it, null) }?.let(::finish)
 
     /** A line that the model wrote, tied to the place it speaks of: the one it names, or else the one it was plainly made from. */
-    private fun line(x: Map<*, *>, ids: Set<Int>): Line? {
+    private fun line(x: Map<*, *>, ids: Set<Int>, wide: Boolean = false): Line? {
         val t = (x["text"] as? String)?.trim()?.let(::uncut)?.takeIf { it.length > 3 } ?: return null
         val from = numbers(x["lines"]).filter { it in ids }
         // One line that the model read can be several of the transcript: the one that says it best is where a tap goes.
         if (from.isNotEmpty() && check.holds(t, from.flatMap(::around))) return Line(finish(t), from.map { i -> around(i).let { l -> if (l.size > 1) check.place(t, l.toSet()) ?: i else i } }.distinct())
-        return check.place(t, ids.flatMap(::around).toSet())?.let { Line(finish(t), listOf(it)) }
+        check.place(t, ids.flatMap(::around).toSet())?.let { return Line(finish(t), listOf(it)) }
+        // Put together from what several people said: it goes to the line that has most of it.
+        if (!wide || !check.holds(t, null, .5)) return null; val c = Text.content(t).toSet()
+        return transcript.maxByOrNull { u -> Text.content(u.text).toSet().let { d -> d.count { it in c } * 100 - d.size } }?.takeIf { u -> c.isNotEmpty() && Text.content(u.text).toSet().count { it in c } >= minOf(2, c.size) }?.let { Line(finish(t), listOf(it.id)) }
     }
 
     private fun around(id: Int): List<Int> = goOf[id]?.ids ?: listOf(id)
@@ -243,17 +246,18 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
     }
 
     /** One to-do as the model wrote it, or null when nobody in the call can be meant or the words were never said. */
-    private fun task(x: Map<*, *>, ids: Set<Int>): Task? {
-        val l = line(if (x["text"] == null) x + ("text" to (x["task"] ?: x["to-do"] ?: x["todo"])) else x, ids) ?: return null; val due = (x["due"] as? String)?.takeIf { it.isNotBlank() }; val whose = (x["who"] as? String).orEmpty().trim(); val v = voice(whose)
+    /** [asked]: the model had the whole call before it. */
+    internal fun task(x: Map<*, *>, ids: Set<Int>, nobody: Boolean = false, asked: Boolean = false): Task? {
+        val l = line(if (x["text"] == null) x + ("text" to (x["task"] ?: x["to-do"] ?: x["todo"])) else x, ids, asked) ?: return null; val due = (x["due"] as? String)?.takeIf { it.isNotBlank() }; val whose = (x["who"] as? String).orEmpty().trim(); val v = voice(whose)
         // A small model that did not understand copies whole lines of the talk. A to-do is short.
         if (Text.words(l.text).size > 24 || TALK.containsMatchIn(l.text) || !bangla && SPOKEN.containsMatchIn(l.text)) return null
-        val o = when { whose.equals("me", true) || whose.equals("you", true) -> Owner.ME; v != null -> Owner.THEM; info.many && whose.equals("them", true) -> Owner.OTHER; whose.equals("both", true) -> Owner.BOTH; whose.equals("them", true) || whose.equals(info.themShort, true) || info.name?.contains(whose, true) == true -> Owner.THEM; else -> Owner.OTHER }
+        val o = when { nobody -> Owner.OTHER; whose.equals("me", true) || whose.equals("you", true) -> Owner.ME; v != null -> Owner.THEM; info.many && whose.equals("them", true) -> Owner.OTHER; whose.equals("both", true) -> Owner.BOTH; whose.equals("them", true) || whose.equals(info.themShort, true) || info.name?.contains(whose, true) == true -> Owner.THEM; else -> Owner.OTHER }
         if (o == Owner.OTHER && !whose.equals("them", true) && !check.named(whose)) return null
         // A day counts only if it was said in the lines the task comes from. Where the same was spoken of twice, the one with the day is meant.
         val want = due?.let(dates::first); var from = l.from; var day = from.flatMap { dates.all(said(it)) }.firstOrNull { it.date == want?.date } ?: want?.takeIf { check.holds(due!!, from) }
         if (day == null && want != null && numbers(x["lines"]).isEmpty()) { val c = Text.content(l.text).toSet(); transcript.filter { it.id in ids.flatMap(::around) && dates.all(it.text).any { d -> d.date == want.date } }.maxByOrNull { u -> Text.content(u.text).toSet().count { it in c } }?.takeIf { u -> Text.content(u.text).any { it in c } }?.let { from = listOf(it.id); day = want } }
         // "Then ask Omar tomorrow", said to somebody who has just offered to do it, is theirs, though a small model reads it as said to the reader.
-        val to = if (o == Owner.ME && info.many) meant(from.last()) else null; if (to != null) return Task(Owner.THEM, l.text.trimEnd('.'), from, day, ownerName = info.name(to))
+        val to = if (o == Owner.ME && info.many) meant(from.last())?.takeIf { it in info.people } else null; if (to != null) return Task(Owner.THEM, l.text.trimEnd('.'), from, day, ownerName = info.name(to))
         return Task(o, l.text.trimEnd('.'), from, day, ownerName = if (v != null) info.name(v) else whose.takeIf { o == Owner.OTHER && !it.equals("them", true) })
     }
 
@@ -274,13 +278,18 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
         val found = ask(lines, (if (shows) "The steps above are no to-dos by themselves. " else "") + TODO + (if (brain.free) TODO_SHAPE else ""), TASKS, 900, 1_400f, step)?.takeIf { it["tasks"] is List<*> }?.items("tasks")?.mapNotNull { task(it, ids) }
             // An answer that cannot be read leaves the rules' own judgement: a day that was named is a good sign.
             ?: return rules.filter { it.agreed && it.due != null }
+        return settled(found, rules)
+    }
+
+    /** The to-dos that a model [found], with what the [rules] know of them for certain. [asked]: it had the whole call before it, and is believed without a word of promise near by. */
+    internal fun settled(found: List<Task>, rules: List<Task>, asked: Boolean = false): List<Task> {
         val out = ArrayList<Task>()
         for (t in found) {
             // The rules know for certain who was speaking, so on whose task it is, and on the day, their word stands.
             val known = rules.maxByOrNull { alike(it.text, it.from, t.text, t.from) }?.takeIf { same(it.text, it.from, t.text, t.from) }
             // What everybody does every time is a step, not a to-do.
             if (known?.due == null && t.due == null && (t.owner == Owner.ME || t.owner == Owner.BOTH) && guide.steps.any { s -> s.does.any { Text.overlap(Text.content(it.text), Text.content(t.text)) >= .6 } }) continue
-            if (known == null && t.due == null && !bangla && t.from.none { PLEDGE.containsMatchIn(said(it)) }) continue
+            if (!asked && known == null && t.due == null && !bangla && t.from.none { PLEDGE.containsMatchIn(said(it)) }) continue
             val x = if (known == null) t else t.copy(owner = known.owner, ownerName = known.ownerName, due = known.due ?: t.due, agreed = known.agreed, from = (known.from + t.from).distinct())
             if (out.none { it.owner == x.owner && same(it.text, it.from, x.text, x.from) }) out += x
         }
@@ -288,6 +297,9 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
         for (t in rules) if (t.agreed && t.due != null && !VAGUE.containsMatchIn(t.text) && out.none { same(it.text, it.from, t.text, t.from) }) out += t
         return out
     }
+
+    /** The day that a line names, or that was named where it was said. */
+    internal fun day(l: Line) = dates.first(l.text) ?: l.from.firstNotNullOfOrNull { id -> dates.first(said(id)) }
 
     private fun said(id: Int) = place[id]?.let { transcript[it].text }.orEmpty()
     /** The owner is "you" in what is written for them, whatever the model made of the name in the transcript. */
@@ -302,7 +314,7 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
         for ((what, no) in donts) { val i = t.indexOf(what, ignoreCase = true); if (i < 0 || NOT.containsMatchIn(t.substring(maxOf(0, i - 40), i))) continue; return (t.substring(0, i) + no + " " + t.substring(i).replaceFirstChar(Char::lowercase)).capital() }
         return t
     }
-    private fun finish(t: String) = denied(Numbers.figures(YOU_S.replace(you(bare(t))) { m -> m.groupValues[1] + VERBS.getValue(m.groupValues[2].lowercase()) })).capital().let { if (it.last() in ".?!।") it else "$it." }
+    internal fun finish(t: String) = denied(Numbers.figures(YOU_S.replace(you(bare(t))) { m -> m.groupValues[1] + VERBS.getValue(m.groupValues[2].lowercase()) })).capital().let { if (it.last() in ".?!।") it else "$it." }
     private fun owner(t: Task) = when (t.owner) { Owner.ME -> "You"; Owner.THEM -> t.ownerName ?: info.themShort; Owner.BOTH -> "both"; Owner.OTHER -> t.ownerName ?: "someone else" }
 
     private fun alike(a: String, af: List<Int>, b: String, bf: List<Int>) = Text.overlap(Text.content(a), Text.content(b)) + if (af.any { x -> bf.any { kotlin.math.abs(it - x) <= 1 } }) .3 else 0.0
@@ -337,7 +349,7 @@ ${if (shows) Guide.TYPES else if (brain.free) "- Say everything once." else "- N
 - ${if (bangla) "Write in Bangla, in Bangla letters. Keep English product names as they are." else "Write in English."}"""
 
     /** Numbers as figures, and addresses and commands as they are typed. */
-    private fun typed(t: String) = Typed.on(Numbers.figures(t))
+    internal fun typed(t: String) = Typed.on(Numbers.figures(t))
 
     companion object {
         private const val ALL_SHOWN = "Now sum up the whole call as JSON. Most of it showed how some work is done.\n- \"title\": that work, in three to eight words that were said in the call, with the thing it is done to and the system it is done in, like \"Booking freight in the harbour system\".\n- \"gist\": in one sentence of at most 25 words what is done, in which system, and what for.\n- \"summary\": two to four more sentences on the rest: how much of this work there is, who does what until when, what is not settled yet. Never begin with \"The call\" or \"The discussion\", and never write that something was discussed, covered or shown."
@@ -416,8 +428,8 @@ class Check(private val transcript: List<Utterance>, private val info: CallInfo,
         val text = line.replace(Regex("\\bSpeaker \\d+"), "someone")
         val near = if (from == null) all else Pile(from.flatMap { id -> val i = at[id] ?: return@flatMap emptyList(); (i - 3..i + 3).mapNotNull { transcript.getOrNull(it)?.text } } + (listOfNotNull(info.name) + info.people.values))
         // A figure must have been said, there or, for a summary, anywhere.
-        if (figuresIn(text).any { it !in near.figures && it !in all.figures }) return false
-        if (from != null && figuresIn(text).any { it !in near.figures }) return false
+        if (figuresIn(text).any { it !in near.figures && it !in all.figures && !inWords(it, all) }) return false
+        if (from != null && figuresIn(text).any { it !in near.figures && !inWords(it, near) }) return false
         // So must a name: a capital inside a sentence.
         for (n in NAME.findAll(text)) { val w = n.value.lowercase(); if (w !in all.words && Text.stem(w) !in all.stems && w !in KNOWN && w !in Text.STOP) return false }
         val c = Text.content(text).toSet()
@@ -425,6 +437,9 @@ class Check(private val transcript: List<Utterance>, private val info: CallInfo,
         val known = c.count { s -> s in near.stems || near.stems.any { o -> o.length > 4 && s.length > 4 && (o.startsWith(s.take(5)) || s.startsWith(o.take(5))) } }
         return known >= c.size * share
     }
+
+    /** "After four in the afternoon" is "after 4 PM", though a small number by itself is left as the word it was said in. */
+    private fun inWords(f: String, p: Pile) = SMALL.getOrNull(f.toIntOrNull() ?: -1)?.let { it in p.words } == true
 
     /** The line of [ids] that [text] was plainly made from, or null when it could be any or none. */
     fun place(text: String, ids: Set<Int>): Int? {
@@ -440,6 +455,7 @@ class Check(private val transcript: List<Utterance>, private val info: CallInfo,
     companion object {
         private val NAME = Regex("(?<=[a-z,;] )[A-Z][a-z]{2,}")
         private val KNOWN = setOf("whatsapp", "english", "bangla", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+        private val SMALL = "zero one two three four five six seven eight nine ten eleven twelve".split(' ')
         private val FIGURE = Regex("\\d[\\d,]*(?:\\.\\d+)?")
         fun figuresIn(s: String): List<String> = FIGURE.findAll(Text.asciiDigits(s)).map { it.value.replace(",", "").trimEnd('.') }.toList()
     }

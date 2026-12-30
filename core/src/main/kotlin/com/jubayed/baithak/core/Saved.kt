@@ -38,27 +38,28 @@ object Saved {
 
 /** The notes as a message: plain text with WhatsApp's own marks, short enough to send to the person the call was with. */
 object Share {
-    /** [said] is the talk the notes were made of, to say whose words the summary is in; [whole] is what goes along word for word. */
-    fun text(info: CallInfo, n: CallNotes, whole: List<Utterance> = emptyList(), said: List<Utterance> = whole): String = buildString {
-        val by = if (info.many && !n.told) said.associate { it.id to it.voice } else emptyMap()
+    /** [whole] is what goes along word for word. */
+    fun text(info: CallInfo, n: CallNotes, whole: List<Utterance> = emptyList()): String = buildString {
         append("*").append(n.title).append("*\n").append(Said.day(info.began.toLocalDate(), null)).append(if (info.name != null) ", call with ${info.name}" else "").append("\n")
         fun part(title: String, rows: List<String>) { if (rows.isNotEmpty()) { append("\n*").append(title).append("*\n"); rows.forEach { append("- ").append(it).append("\n") } } }
-        part("In short", n.overview.map { l -> (by[l.from.firstOrNull()]?.let { v -> (if (v == 0) "Me" else info.name(v)) + ": " } ?: "") + mine(l.text) })
+        // In a manual "you" is whoever reads it.
+        fun own(t: String) = if (n.steps.isEmpty()) mine(t) else t
+        if (n.told) { if (n.overview.isNotEmpty()) append("\n").append(n.overview.joinToString(" ") { own(it.text) }).append("\n") } else part("In short", n.overview.map { own(it.text) })
         // How something is done, as it was shown, in the order somebody would need it.
-        part("Before you start", n.needs.map { mine(it.text) })
         part("Tools and places", n.tools.map { t -> "*${t.name}*" + listOf(t.where, t.use).filter(String::isNotEmpty).joinToString(", ").let { if (it.isEmpty()) "" else ": $it" } })
-        if (n.steps.isNotEmpty()) { append("\n*Step by step*\n"); n.steps.forEachIndexed { i, s -> append(i + 1).append(". *").append(s.title).append("*\n"); s.does.forEach { append("- ").append(mine(it.text)).append("\n") }; s.mind.forEach { append("! ").append(mine(it.text)).append("\n") } } }
-        part("When something goes wrong", n.troubles.map { "*${it.sees.trimEnd('.')}*: ${mine(it.does)}" })
+        part("Before you start", n.needs.map { own(it.text) })
+        if (n.steps.isNotEmpty()) { append("\n*Step by step*\n"); n.steps.forEachIndexed { i, s -> append(i + 1).append(". *").append(s.title).append("*\n"); s.does.forEach { append(if (it.text.startsWith("\t! ")) "   Note: " else if (it.text.startsWith("\t")) "   • " else "- ").append(own(it.text.trim().removePrefix("! "))).append("\n") }; s.mind.forEach { append("Note: ").append(own(it.text)).append("\n") } } }
+        part("When something goes wrong", n.troubles.map { "*${it.sees.trimEnd('.')}*: ${own(it.does)}" })
         // The main topics come first and whole: what each was about, and what came of it.
-        if (n.topics.isNotEmpty()) { append(if (n.steps.isEmpty()) "\n*Main topics*\n" else "\n*Also talked about*\n"); n.topics.forEachIndexed { i, t -> append(i + 1).append(". *").append(t.title).append("*\n"); if (t.result.isNotEmpty()) append(mine(t.result)).append("\n"); t.points.forEach { append("- ").append(mine(it.text)).append("\n") } } }
-        else part("Point by point", n.points.map { mine(it.text) })
-        part("Decided", n.decisions.map { mine(it.text) })
+        if (n.topics.isNotEmpty()) { append(if (n.steps.isEmpty()) "\n*Main topics*\n" else "\n*Also talked about*\n"); n.topics.forEachIndexed { i, t -> append(i + 1).append(". *").append(t.title).append("*\n"); if (t.result.isNotEmpty()) append(own(t.result)).append("\n"); t.points.forEach { append("- ").append(own(it.text)).append("\n") } } }
+        else part("Point by point", n.points.map { own(it.text) })
+        part("Decided", n.decisions.map { own(it.text) })
         part("To do", n.tasks.filter { !it.done }.map { t -> owner(t, info) + mine(t.text).trimEnd('.') + (t.due?.let { " (${Said.day(it.date, info.began.toLocalDate())}${it.time?.let { x -> ", ${Said.time(x)}" } ?: ""})" } ?: "") })
-        part("Still open", n.questions.map { mine(it.text) }); part("Worth keeping", n.facts.map { mine(it.text) })
-        // Who said what says nothing new when the summary is all there is.
-        if (n.people.size > 1 && n.people.any { it.points.isNotEmpty() }) { append("\n*Who said what*\n"); n.people.filter { it.points.isNotEmpty() }.forEach { p -> append("_").append(if (p.voice == 0) "Me" else info.name(p.voice)).append("_\n"); p.points.forEach { append("- ").append(mine(it.text)).append("\n") } } }
+        part("Still open", n.questions.map { own(it.text) }); part(if (n.steps.isEmpty()) "Worth keeping" else "Good to know", n.facts.map { own(it.text) })
         if (whole.isNotEmpty()) { append("\n*Everything said*\n"); whole.forEach { append(if (info.flat) "" else if (it.voice == 0) "Me: " else "${info.name(it.voice)}: ").append(it.text).append("\n") } }
-    }.trimEnd()
+    }.trimEnd().replace(BOLD, "*$1*").replace("**", "")
+    /** Heavier letters are one mark each side in WhatsApp, and two in the notes. */
+    private val BOLD = Regex("\\*\\*(.+?)\\*\\*")
 
     /** On the owner's own screen the notes say "you"; in a message the owner sends, that is "I": "Send me the email", "I will prepare the demo". */
     fun mine(text: String): String {

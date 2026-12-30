@@ -126,4 +126,10 @@ name | address or where to find it, or - | what it is used for
 
     /** A model that shows nothing leaves the rules' notes, as ever. */
     @Test fun nothingOfUse() { val n = notes(Told("none")); assertTrue(n.steps.isEmpty()); assertTrue(n.overview.isNotEmpty()) }
+
+    @Test fun aCommandAsItWasHeard() {
+        val said = listOf("Then it is apt-get install - F, which finds what is missing.", "You set it back in /etc/ssh/sshd_config and run systemctl restart sshd."); val g = Guide(said, { _, _ -> true }, { emptyList() }, { it })
+        assertEquals("Run `apt-get install -f`", g.said("Run `sudo apt-get install -f`")); assertEquals("Set it back in `/etc/ssh/sshd_config`", g.said("Set it back in `/etc/sshd_config`")); assertEquals("Run `systemctl restart sshd`", g.said("Run `sudo systemctl restart sshd`"))
+        assertNull(g.said("Run `sudo apt-get remove nginx`")); assertNull(g.said("Open `/var/log/messages`"))
+    }
 }

@@ -106,12 +106,12 @@ class SetupPage(act: MainActivity, private val choose: Boolean = false) : Page(a
     /** The state of the three models and of the button under them, set in place. */
     private fun words() {
         val m = app.bench.models; val going = m.fetch as? Models.Fetch.Going; for (r in rows) r.show(r.model == pick, m.has(r.model), r.model == app.prefs.speech && m.has(r.model), (m.parts(r.model, app.prefs.apart).sumOf { it.bytes } / 1_000_000).toInt(), m.memoryMb)
-        val need = m.parts(pick, app.prefs.apart) + if (extra != null && fuller && m.brain == null) listOf(Fuller.pack) else emptyList(); val size = (need.sumOf { it.bytes } / 1_000_000).toInt(); val inUse = m.has(pick) && (app.prefs.speech == null || app.prefs.speech == pick) && need.isEmpty(); go.can(going == null)
+        val need = m.parts(pick, app.prefs.apart) + if (extra != null && fuller && m.brain == null) listOf(m.offered) else emptyList(); val size = (need.sumOf { it.bytes } / 1_000_000).toInt(); val inUse = m.has(pick) && (app.prefs.speech == null || app.prefs.speech == pick) && need.isEmpty(); go.can(going == null)
         go.say(when { going != null -> s(R.string.fetch_going); inUse -> s(R.string.done); need.isEmpty() -> s(R.string.model_use); size >= 1_000 -> s(R.string.model_get_gb, "%.1f".format(size / 1000f)); else -> s(R.string.model_get, size) }); later.here = choose && going == null && m.has(pick) && !inUse && need.isEmpty() || !choose && going == null; later.say(s(if (choose) R.string.model_remove else R.string.setup_later))
         go.tap("Button") { when { inUse -> act.back(); need.isEmpty() -> { app.prefs.speech = pick; App.changed(); act.back() }; else -> fetch(need, size) } }
         later.tap("Button") { if (choose) { m.remove(pick.pack); refresh() } else act.back() }
     }
-    private fun fetch(need: List<com.jubayed.baithak.core.speech.Pack>, size: Int) { val m = app.bench.models; val x = pick; fun go() { app.prefs.speech = x; if (Fuller.pack in need) app.prefs.fuller = true; CallService.fetch(app, need); if (choose && m.has(x)) act.back() }
+    private fun fetch(need: List<com.jubayed.baithak.core.speech.Pack>, size: Int) { val m = app.bench.models; val x = pick; fun go() { app.prefs.speech = x; if (m.offered in need) app.prefs.fuller = true; CallService.fetch(app, need); if (choose && m.has(x)) act.back() }
         if (m.onMobileData) Sheet.ask(stage, s(R.string.model_mobile_title), s(R.string.model_mobile, size), s(R.string.model_anyway), bad = false) { go() } else go() }
 }
 
@@ -120,7 +120,7 @@ fun nameOf(m: SpeechModel) = when (m) { SpeechModel.BEST -> R.string.model_best_
 /** The summary model, to be taken along with the one for the words. */
 class FullerCard(act: MainActivity) : LinearLayout(act) {
     private val look = act.look; private var told: (Boolean) -> Unit = {}; private val sw = Switch(act) { told(it) }
-    init { gravity = Gravity.CENTER_VERTICAL; pad(18, 16, 14, 16); press(round(look.card, px(24)), 24, give = .015f); put(act.picture(R.drawable.ic_spark), 24, 24, r = 14); put(act.column { put(act.words(act.getString(R.string.fuller_setup), Type.NAME), FILL); put(act.words(act.getString(R.string.fuller_setup_why, Tell.gb(Fuller.pack.bytes)), Type.SMALL, look.soft), FILL, t = 3) }, 0, FIT, 1f); put(sw, l = 8); sw.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; tap("Switch") { sw.flip() }; accessibilityDelegate = Role("Switch") { it.isCheckable = true; it.isChecked = sw.on } }
+    init { gravity = Gravity.CENTER_VERTICAL; pad(18, 16, 14, 16); press(round(look.card, px(24)), 24, give = .015f); put(act.picture(R.drawable.ic_spark), 24, 24, r = 14); put(act.column { put(act.words(act.getString(R.string.fuller_setup), Type.NAME), FILL); put(act.words(act.getString(R.string.fuller_setup_why, Tell.gb(act.app.bench.models.offered.bytes)), Type.SMALL, look.soft), FILL, t = 3) }, 0, FIT, 1f); put(sw, l = 8); sw.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; tap("Switch") { sw.flip() }; accessibilityDelegate = Role("Switch") { it.isCheckable = true; it.isChecked = sw.on } }
     fun show(on: Boolean, told: (Boolean) -> Unit) { sw.show(on); this.told = told }
 }
 

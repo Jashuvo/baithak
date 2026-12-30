@@ -24,7 +24,7 @@ body:
     id: baithak
     attributes:
       label: Baithak version
-      placeholder: "3.3"
+      placeholder: "3.4"
     validations:
       required: true
   - type: input

@@ -46,17 +46,24 @@ class Models(private val context: Context) {
 
     /** A language model the owner has put in, for notes in fuller sentences. */
     val own: File? get() = File(root, "brain").listFiles { f -> f.name.endsWith(".gguf") || f.name.endsWith(Fuller.CHIP) }?.maxByOrNull { it.lastModified() }
-    val hasFuller: Boolean get() = Fuller.pack.isIn(root)
-    /** What writes the fuller summaries: the owner's own file, or the model that the app fetched. */
-    val brain: File? get() = own ?: if (hasFuller) File(root, Fuller.pack.id + "/" + Fuller.pack.files.single()).let { if ((context.applicationContext as App).prefs.chip.endsWith(NONE)) was ?: it else it } else was
+    private fun failed(p: Pack) = (context.applicationContext as App).prefs.broken == p.files.single()
+    /** The model that suits this phone: the better one where there is memory for it, unless it has shown that there isn't. */
+    val offered: Pack get() = if (memoryMb >= Fuller.BETTER_MB && !failed(Fuller.better)) Fuller.better else Fuller.pack
+    val hasFuller: Boolean get() = offered.isIn(root)
+    private fun file(p: Pack): File? = if (p.isIn(root)) File(root, p.id + "/" + p.files.single()) else null
+    private val both get() = listOf(Fuller.better, Fuller.pack)
+    /** What writes the notes: the owner's own file, or the best of the models that the app fetched and that this phone can run. */
+    val brain: File? get() { val app = context.applicationContext as App; own?.let { return it }; val l = both.mapNotNull(::file); return l.firstOrNull { it.name != app.prefs.broken && !(l.size == 1 && app.prefs.chip.endsWith(NONE)) } ?: was ?: l.lastOrNull() }
     private val before: Fuller.Was? get() = Fuller.was.firstOrNull { File(root, it.id + "/" + it.file).length() > 0 }
     private val was: File? get() = before?.let { File(root, it.id + "/" + it.file) }
-    /** The new model has written its first notes on this phone: the one it takes the place of only fills it. */
-    fun settled() { for (w in Fuller.was) File(root, w.id).takeIf { it.exists() }?.let { it.deleteRecursively(); App.changed() } }
-    /** The model that an earlier version of the app fetched is still the one in use, and there is a better one. */
-    val older: Boolean get() = own == null && !hasFuller && was != null
+    /** The new model has written its first notes on this phone: what it takes the place of only fills it. */
+    fun settled() { for (id in Fuller.was.map { it.id } + if (Fuller.better.isIn(root) && brain == file(Fuller.better)) listOf(Fuller.pack.id) else if (failed(Fuller.better) && brain == file(Fuller.pack)) listOf(Fuller.better.id) else emptyList()) File(root, id).takeIf { it.exists() }?.let { it.deleteRecursively(); App.changed() } }
+    /** Another model is still the one in use, from an earlier version of the app, and there is a better one for this phone. */
+    val older: Boolean get() = own == null && !hasFuller && brain != null
+    /** Why another one is offered in its place, in a line and a text. */
+    val why: Pair<Int, Int> get() = if (failed(Fuller.better)) com.jubayed.baithak.R.string.fuller_smaller to com.jubayed.baithak.R.string.fuller_smaller_text else com.jubayed.baithak.R.string.fuller_better to com.jubayed.baithak.R.string.fuller_better_text
     /** What the model in use is called. */
-    val brainName: String get() = own?.nameWithoutExtension ?: if (older) before!!.title else Fuller.TITLE
+    val brainName: String get() = own?.nameWithoutExtension ?: when (brain) { null -> if (offered === Fuller.better) Fuller.BETTER else Fuller.TITLE; file(Fuller.better) -> Fuller.BETTER; file(Fuller.pack) -> Fuller.TITLE; else -> before!!.title }
     /** Whether there is anything to offer: no model yet, or an older one, on a phone that can carry it. */
     val offers: Boolean get() = (brain == null || older) && canFuller
     /** Whether this phone can carry the model that the app offers. */
@@ -80,15 +87,16 @@ class Models(private val context: Context) {
     fun fetch(packs: List<Pack>): Boolean {
         val first = packs.firstOrNull() ?: return true
         synchronized(this) { if (wanted != null) return false; wanted = first.id }
-        var only = first === Fuller.pack; say(Fetch.Going(0f, false, only)); val app = context.applicationContext as App
+        fun notes(p: Pack): Boolean = (p === Fuller.pack) || (p === Fuller.better)
+        var only = notes(first); say(Fetch.Going(0f, false, only)); val app = context.applicationContext as App
         try {
             val need = packs.sumOf { it.bytes + (it.diskMb.toLong() shl 20) } + (200L shl 20)
             // Where there is no room for both, the old one goes before the new one comes.
-            if (only && was != null && root.usableSpace < need) { app.bench.rest(); settled() }
+            if (only && was != null && root.usableSpace < need) { app.bench.rest(); for (w in Fuller.was) File(root, w.id).deleteRecursively(); App.changed() }
             if (root.usableSpace < need - packs.sumOf { p -> p.archives.indices.sumOf { File(part, "${p.id}-$it").length() } }) throw IOException("Free ${(need - root.usableSpace) / 1_000_000 + 1} MB on the phone first")
             part.mkdirs(); val all = packs.sumOf { it.bytes }.toFloat(); var before = 0L
             for (p in packs) {
-                only = p === Fuller.pack
+                only = notes(p)
                 val into = File(root, p.id + ".new").apply { mkdirs() }; var done = 0L
                 for ((i, a) in p.archives.withIndex()) {
                     if (a.keep.all { File(into, it).length() > 0 }) { before += a.bytes; done += a.bytes; continue }
@@ -115,7 +123,7 @@ class Models(private val context: Context) {
                 app.bench.wake()
                 // The model it takes the place of only fills the phone.
                 if (p === SpeechModel.BEST.pack) File(root, SpeechModel.SMALL.id).deleteRecursively()
-                if (only) { app.prefs.chip = ""; app.bench.rest(); for (w in Fuller.was) File(part, w.id + "-0").delete() }
+                if (only) { app.prefs.chip = ""; if (failed(p)) app.prefs.broken = ""; app.bench.rest(); for (w in Fuller.was) File(part, w.id + "-0").delete() }
             }
             say(null); return true
         } catch (e: IOException) { say(Fetch.Stopped(e.message ?: "It stopped", only)); return false } finally { wanted = null; App.changed() }
@@ -155,8 +163,8 @@ class Models(private val context: Context) {
             dir.listFiles()?.filter { it != t }?.forEach { it.delete() }; t.renameTo(File(dir, clean + kind))
         } finally { t.delete(); App.changed() }
     }
-    fun removeBrain() { File(root, "brain").deleteRecursively(); for (id in Fuller.was.map { it.id } + Fuller.pack.id) { File(root, id).deleteRecursively(); File(part, "$id-0").delete() }; App.changed() }
+    fun removeBrain() { File(root, "brain").deleteRecursively(); for (id in Fuller.was.map { it.id } + both.map { it.id }) { File(root, id).deleteRecursively(); File(part, "$id-0").delete() }; App.changed() }
     /** The packs that go by these names, as [com.jubayed.baithak.data.Prefs.getting] keeps them. */
-    fun packs(ids: String): List<Pack> = ids.split(',').mapNotNull { id -> (SpeechModel.entries.map { it.pack } + VoiceModels.pack + Fuller.pack).firstOrNull { it.id == if (Fuller.was.any { w -> w.id == id }) Fuller.pack.id else id } }.filter { !it.isIn(root) }
+    fun packs(ids: String): List<Pack> = ids.split(',').mapNotNull { id -> (SpeechModel.entries.map { it.pack } + VoiceModels.pack + both).firstOrNull { it.id == if (Fuller.was.any { w -> w.id == id }) offered.id else id } }.filter { !it.isIn(root) }
     companion object { private const val LULL = 5_000L; /** Neither chip of this phone runs the new model, as [com.jubayed.baithak.data.Prefs.chip] keeps it. */ const val NONE = " none" }
 }

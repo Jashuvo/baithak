@@ -121,9 +121,10 @@ data class CallNotes(
     val isEmpty get() = overview.isEmpty() && tasks.isEmpty() && decisions.isEmpty() && questions.isEmpty() && facts.isEmpty() && risks.isEmpty()
 }
 
-/** What the call came to, in one sentence that can stand alone: large on top of the call, and in the list. */
+/** What stands large on top of the call, and in the list: the title that a model gave it, or by the rules what it came to, in one sentence that can stand alone. */
 fun CallNotes.gist(): String {
-    val told = by != "rules"; val from = if (told) overview + decisions else decisions.filter { it.text.length in 20..160 } + overview + decisions
+    if (told && title.length > 3) return title
+    val from = if (told) overview + decisions else decisions.filter { it.text.length in 20..160 } + overview + decisions
     val lines = from.map { it.text.trim() }.filter { it.length >= 12 }
     val t = lines.firstOrNull { it.count { c -> c == ' ' } >= 5 } ?: lines.firstOrNull() ?: return title
     return t.short(if (told) 190 else 140).let { if (it.last().isLetterOrDigit()) "$it." else it }

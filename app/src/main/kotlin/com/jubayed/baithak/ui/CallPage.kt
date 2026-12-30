@@ -141,26 +141,27 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
 
     private fun head(out: ArrayList<Cell>, id: Any, title: String, n: Int = 0, at: Line? = null) { out += Cell("head", id, title to n, make = { Head(it) }) { v -> (v as Head).show(title, n); if (at != null) v.tap("Button") { hear(at) } else v.untap() } }
     private fun notes(out: ArrayList<Cell>, x: Read) {
-        val n = x.notes; val c = x.call; val today = LocalDate.now(); val all = only == -1; val people = if (c.flat) emptyList() else x.rows.groupBy { it.voice }.mapValues { (_, l) -> l.sumOf { it.to - it.from } }.toList().sortedByDescending { it.second }
-        if (!all) personHead(out, x)
+        val n = x.notes; val c = x.call; val today = LocalDate.now(); val all = only == -1
         if (n != null) {
             // The first sentence stands large at the top already.
-            if (all) n.overview.filter { it.text.trim() != c.gist && !(n.told && it === n.overview.first() && c.gist != null) }.take(if (n.told) 6 else 3).forEachIndexed { i, l -> val v = if (n.told) -1 else by(l); val name = if (v > 0 && !c.info.many) null else if (v >= 0) Tell.short(act, c, v) else null; out += Cell("lead", "o$i", listOf(l, name, i), make = { LeadRow(it) }) { w -> (w as LeadRow).show(l.text, name, i == 0); w.tap { hear(l) } } }
+            if (all) (if (n.told) n.overview.filter { it.text.trim() != c.gist }.take(6).let { l -> if (l.isEmpty()) l else listOf(l[0].copy(text = l.joinToString(" ") { it.text })) } else n.overview.filter { it.text.trim() != c.gist }.take(3)).forEachIndexed { i, l -> val v = if (n.told) -1 else by(l); val name = if (v > 0 && !c.info.many) null else if (v >= 0) Tell.short(act, c, v) else null; out += Cell("lead", "o$i", listOf(l, name, i), make = { LeadRow(it) }) { w -> (w as LeadRow).show(l.text, name, i == 0); w.tap { hear(l) } } }
             val need = all && !n.told && x.stage == null && app.bench.models.let { m -> m.brain == null && m.offers && m.fetch == null } && !app.prefs.fullerNo
-            val offer = { t: Int -> out += Cell("fuller", "fuller", t, make = { AskCard(it) }) { v -> (v as AskCard).apply { pad(12, t, 12, 0) }.show(R.drawable.ic_spark, s(R.string.set_brain), s(R.string.fuller_text, Tell.gb(com.jubayed.baithak.core.brain.Fuller.pack.bytes)), s(R.string.fuller_get)) { getFuller(act) } }; Unit }
+            val offer = { t: Int -> out += Cell("fuller", "fuller", t, make = { AskCard(it) }) { v -> (v as AskCard).apply { pad(12, t, 12, 0) }.show(R.drawable.ic_spark, s(R.string.set_brain), s(R.string.fuller_text, Tell.gb(app.bench.models.offered.bytes)), s(R.string.fuller_get)) { getFuller(act) } }; Unit }
             // Rules can follow a short call. A long one they only skim, so the way to better notes comes first there.
             if (need && c.ms > 480_000) offer(18)
             if (all) { guide(out, n); topics(out, n, x) }
             if (all) lines(out, R.string.call_decided, "d", n.decisions.filter { it.text.trim() != c.gist }, x)
             val jobs = x.jobs.filter { all || voice(it.task) == only || only == 0 && it.task.owner == Owner.BOTH }; val mine = jobs.filter { Tell.mine(it.task) }; val theirs = jobs.filterNot { Tell.mine(it.task) }
-            if (x.stage == null || jobs.isNotEmpty()) if (all || only == 0) { head(out, "h-mine", s(R.string.for_you), mine.count { !it.task.done }); tasks(out, mine, "task", today, false); if (all) out += Cell("plus", "plus", 0, make = { v -> v.line(12, 0, 24, 0) { minimumHeight = dp(50); press(); put(v.box { lay(v.picture(R.drawable.ic_add, look.soft), 22, 22, Gravity.CENTER) }, 48, 48); put(v.words(s(R.string.task_add), Type.BODY, look.soft), 0, FIT, 1f, l = 4) } }) { v -> v.tap("Button") { addTask() } } }
-            if (theirs.isNotEmpty()) { val one = theirs.map { voice(it.task) }.distinct().size == 1 && theirs[0].task.owner != Owner.OTHER; head(out, "h-theirs", if (one) s(R.string.for_them, Tell.owner(act, theirs[0])) else s(R.string.todo_others), theirs.count { !it.task.done }); tasks(out, theirs, "task", today, false, who = !one) }
+            val room = x.stage == null || jobs.isNotEmpty(); val last = mine.isEmpty() && theirs.isNotEmpty()
+            val plus = { out += Cell("plus", "plus", 0, make = { v -> v.line(12, 0, 24, 0) { minimumHeight = dp(50); press(); put(v.box { lay(v.picture(R.drawable.ic_add, look.soft), 22, 22, Gravity.CENTER) }, 48, 48); put(v.words(s(R.string.task_add), Type.BODY, look.soft), 0, FIT, 1f, l = 4) } }) { v -> v.tap("Button") { addTask() } }; Unit }
+            if (room && (all || only == 0) && !last) { head(out, "h-mine", s(R.string.for_you), mine.count { !it.task.done }); tasks(out, mine, "task", today, false); if (all) plus() }
+            if (theirs.isNotEmpty()) { val one = theirs.map { voice(it.task) to Tell.owner(act, it) }.distinct().size == 1 && theirs[0].task.owner != Owner.OTHER; head(out, "h-theirs", if (one) s(R.string.for_them, Tell.owner(act, theirs[0])) else s(R.string.todo_others), theirs.count { !it.task.done }); tasks(out, theirs, "task", today, false, who = !one); if (last && all) plus() }
             if (!all) lines(out, R.string.call_decided, "d", n.decisions, x)
-            val facts = n.facts.filter { all || by(it) == only }; val big = facts.mapNotNull { l -> Figure.of(l.text)?.let { l to it } }.take(8).let { l -> if (l.size < 2) emptyList() else l }; val plainer = facts.filter { l -> big.none { it.first === l } }
-            if (facts.isNotEmpty()) { head(out, "h-f", s(R.string.call_facts))
+            val facts = n.facts.filter { all || by(it) == only }; val big = if (n.steps.isNotEmpty()) emptyList() else facts.mapNotNull { l -> Figure.of(l.text)?.let { l to it } }.take(8).let { l -> if (l.size < 2) emptyList() else l }; val plainer = facts.filter { l -> big.none { it.first === l } }
+            if (facts.isNotEmpty()) { head(out, "h-f", s(if (n.steps.isNotEmpty()) R.string.call_good else R.string.call_facts))
                 if (big.isNotEmpty()) out += Cell("tiles", "tiles", big.map { it.first to by(it.first) }, make = { v -> Strip(v).apply { row.pad(12, 0, 4, 0); pad(0, 6, 0, 6) } }) { v -> v as Strip; v.row.removeAllViews(); for ((l, f) in big) v.row.put(FactTile(act).apply { show(f, l.text); tap("Button") { hear(l) } }, 176, FILL, r = 8) }
                 plainer.forEachIndexed { i, l -> out += note(l, "f$i", x) } }
-            if (all && (n.topics.isNotEmpty() || n.chapters.any { it.points.isNotEmpty() })) Unit
+            if (all && (n.topics.isNotEmpty() || n.steps.isNotEmpty() || n.chapters.any { it.points.isNotEmpty() })) Unit
             else if (all && n.points.isNotEmpty()) { head(out, "h-points", s(R.string.call_topics)); n.points.forEachIndexed { i, l -> out += note(l, "k$i", x) } }
             else if (!all) { val l = n.people.firstOrNull { it.voice == only }?.points.orEmpty(); if (l.isNotEmpty()) head(out, "h-said", s(R.string.call_said)); l.forEachIndexed { i, a -> out += note(a, "p$only-$i", x) } }
             lines(out, R.string.call_open, "q", n.questions, x); lines(out, R.string.call_risks, "w", n.risks.take(4), x)
@@ -168,8 +169,6 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
             if (all && x.before.isNotEmpty()) { head(out, "h-before", s(R.string.call_before), x.before.size); tasks(out, x.before.take(5), "before", today, true) }
         }
         if (all && (n != null || x.jots.isNotBlank())) { head(out, "h-jots", s(R.string.call_jots)); out += Cell("jots", "jots", x.jots, make = { v -> v.words("", Type.BODY).apply { pad(24, 8, 24, 8); minHeight = dp(48); press() } }) { w -> (w as TextView).say(x.jots.ifBlank { s(R.string.call_jots_add) }); w.setTextColor(if (x.jots.isBlank()) look.soft else look.ink); w.tap { Sheet.type(stage, s(R.string.call_jots), x.jots, s(R.string.live_jot), many = true) { t -> Desk.does { app.store.jots(cid, t) } } } } }
-        if (all && people.size > 1) { head(out, "h-who", s(R.string.call_talked)); val sum = people.sumOf { it.second }.coerceAtLeast(1)
-            for ((v, ms) in people) { val name = label(v) ?: continue; val guess = v in c.guessed; out += Cell("person", "p$v", listOf(name, guess, ms, sum, hue(v)), make = { PersonRow(it) }) { w -> (w as PersonRow).show(hue(v), name, s(R.string.who_share, Said.long(ms), (ms * 100 / sum).toInt()), ms / sum.toFloat(), guess); w.tap { person(v) }; w.hold { if (v != 0) who(v) }; w.edit.visibility = if (v != 0) View.VISIBLE else View.INVISIBLE; w.edit.tap("Button") { who(v) } } } }
         if (all && n != null) out += Cell("foot", "foot", 0, make = { v -> v.words(s(R.string.notes_foot), Type.SMALL, look.soft).pad(24, 32, 24, 12) })
         if (n == null && x.stage == null) out += Cell("foot", "none", 0, make = { v -> v.words(s(R.string.stage_empty), Type.BODY, look.soft).pad(24, 28, 24, 8) })
     }
@@ -190,7 +189,7 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
     private var open: Set<Int>? = null
     /** The main things, each with what came of it. This is what most calls are opened for, so it stands above everything that was only picked out. */
     private fun topics(out: ArrayList<Cell>, n: CallNotes, x: Read) {
-        val l = n.topics.ifEmpty { n.chapters.filter { it.points.isNotEmpty() }.map { com.jubayed.baithak.core.Topic(it.title, "", it.points, it.toMs - it.fromMs) } }; if (l.isEmpty()) return
+        val l = n.topics.ifEmpty { if (n.steps.isNotEmpty()) emptyList() else n.chapters.filter { it.points.isNotEmpty() }.map { com.jubayed.baithak.core.Topic(it.title, "", it.points, it.toMs - it.fromMs) } }; if (l.isEmpty()) return
         val wide = l.all { it.result.isEmpty() } || l.size <= 3 || n.steps.isNotEmpty(); val on = open ?: if (wide) l.indices.toSet() else emptySet(); val any = on.size == l.size
         out += Cell("topics", "h-topics", listOf(l.size, x.stage != null, any), make = { v -> v.line(0, 0, 12, 0) { gravity = Gravity.BOTTOM; if (large) orientation = LinearLayout.VERTICAL; if (large) put(Head(v), FILL) else put(Head(v), 0, FIT, 1f); put(v.words("", Type.LABEL, look.soft).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = dp(44); pad(12, 0); press(null, 14, give = .04f) }, l = if (large) 12 else 0) } }) { v -> v as LinearLayout; (v.getChildAt(0) as Head).show(s(if (x.stage != null) R.string.call_main_sofar else if (n.steps.isNotEmpty()) R.string.call_also else R.string.call_main), l.size); (v.getChildAt(1) as TextView).apply { say(s(if (any) R.string.topics_shut else R.string.topics_open)); tap("Button") { open = if (any) emptySet() else l.indices.toSet(); draw() } } }
         for ((k, t) in l.withIndex()) out += Cell("topic", "t$k", listOf(t, k in on, k), make = { TopicCard(it) }) { v -> (v as TopicCard).show(k + 1, t, k in on, { open = if (k in on) on - k else on + k; draw() }) { hear(it) } }
@@ -199,16 +198,6 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
     /** One line of the notes: whoever said it in front, and when at the end. */
     /** What the rules picked stands in the words of whoever said it. What the model wrote is nobody's sentence, so no name stands in front of it. */
     private fun note(l: Line, id: String, x: Read): Cell { val v = by(l); val name = if (v >= 0 && only == -1 && x.notes?.told != true) Tell.short(act, x.call, v) else null; val day = l.on?.let { Tell.up(Tell.day(act, it, null)) }; val at = at(l); return Cell("note", id, listOf(l, name, day, at, hue(v)), make = { NoteRow(it) }) { w -> (w as NoteRow).show(l.text, name, day ?: "", at, hue(v)); w.tap { hear(l) } } }
-    private fun personHead(out: ArrayList<Cell>, x: Read) {
-        val name = label(only) ?: return; val known = only in x.call.people && only !in x.call.guessed || x.call.voices <= 1 && x.call.name != null; val ms = x.rows.filter { it.voice == only }.sumOf { it.to - it.from }
-        out += Cell("ph", "ph", listOf(name, only, known, ms, x.others, only in x.call.guessed), make = { v -> v.column(24, 22, 24, 4) { put(v.line { put(Face(v, 56), r = 16); put(v.column { put(v.words("", Type.TITLE), FILL); put(v.words("", Type.SMALL, look.soft), FILL, t = 2) }, 0, FIT, 1f); put(v.icon(R.drawable.ic_close, R.string.back, look.soft) { person(-1) }) }, FILL); put(Wrap(v).apply { addView(v.button("", Kind.SOFT) {}); addView(v.button("", Kind.SOFT) {}) }, FILL, t = 14) } }) { v -> v as LinearLayout
-            val top = v.getChildAt(0) as LinearLayout; (top.getChildAt(0) as Face).show(name, hue(only), bare = name.any(Char::isDigit)); val t = top.getChildAt(1) as LinearLayout; (t.getChildAt(0) as TextView).say(name); (t.getChildAt(1) as TextView).say(s(R.string.person_talked, Said.long(ms))); val b = v.getChildAt(1) as Wrap; b.here = only != 0; val o = only
-            val guess = o in x.call.guessed; val whole = x.call.people[o] ?: name
-            // A name that was only heard in the talk is confirmed with one tap.
-            (b.getChildAt(0) as TextView).apply { say(if (guess) s(R.string.who_yes, whole.substringBefore(' ')) else s(if (known) R.string.call_name else R.string.who_title)); tap("Button") { if (guess) { Desk.does { app.store.call(cid, o, whole); again() }; stage.say(s(R.string.who_named, whole)) } else who(o) } }
-            (b.getChildAt(1) as TextView).apply { here = guess || known; say(s(if (guess) R.string.who_no else R.string.person_all)); tap("Button") { if (guess) who(o) else act.go(PersonPage(act, whole)) } } }
-    }
-
     private fun addTask() = Sheet.type(stage, s(R.string.task_new), hint = s(R.string.task_new_hint)) { t -> if (t.isNotEmpty()) { val due = com.jubayed.baithak.core.Dates(java.time.LocalDateTime.now()).first(t); Desk.does { app.store.add(cid, Task(Owner.ME, t, emptyList(), due)) } } }
 
     // What was said
@@ -312,7 +301,7 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
         val x = r ?: return; val c = x.call; val s = app.store; val done = c.stage == com.jubayed.baithak.data.Stage.READY
         Sheet.show(stage) {
             row(R.drawable.ic_person, s(if (c.name == null) R.string.call_name_add else R.string.call_name)) { Sheet.type(stage, s(R.string.call_name), c.name ?: "", s(R.string.who_hint)) { n -> Desk.does { s.name(cid, n, c.group); if (done) again() } } }
-            if (c.group || c.voices > 1) row(R.drawable.ic_people, s(R.string.who_in), if (x.inIt.isEmpty()) s(R.string.who_in_why) else x.inIt.joinToString(", ")) { whoIsIn() }
+            if (app.prefs.apart && (c.group || c.voices > 1)) row(R.drawable.ic_people, s(R.string.who_in), if (x.inIt.isEmpty()) s(R.string.who_in_why) else x.inIt.joinToString(", ")) { whoIsIn() }
             if (c.name != null && x.others > 0) row(R.drawable.ic_calls, s(R.string.all_with, c.name)) { act.go(PersonPage(act, c.name)) }
             if (c.title != null) row(R.drawable.ic_edit, s(R.string.call_title)) { rename() }
             if (x.sound && x.stage == null && app.bench.models.let { m -> com.jubayed.baithak.core.speech.SpeechModel.entries.any(m::has) }) row(R.drawable.ic_again, s(R.string.call_hear), s(R.string.call_hear_why)) { player.pause(); app.bench.hearAgain(cid); CallService.start(act, CallService.WORK) }
@@ -328,9 +317,12 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
         Sheet.show(stage) {
             title(s(R.string.share)); fun <T> make(make: () -> T, then: (T) -> Unit) = Desk.read(make, then)
             val said = { app.store.transcript(cid) }
-            if (n != null) { row(R.drawable.ic_share, s(R.string.share_notes)) { make({ Share.text(c.info, n, said = said()) }) { act.send(it) } }
-                row(R.drawable.ic_page, s(R.string.share_pdf), s(R.string.share_pdf_why)) { make({ runCatching { Paper.make(act, c, n, x.jobs, x.rows) }.getOrNull() }) { f -> if (f == null) stage.say(s(R.string.share_failed)) else Paper.send(act, f) } }
-                row(R.drawable.ic_file, s(R.string.share_with)) { make({ Share.text(c.info, n, said()) }) { act.send(it) } }; row(R.drawable.ic_copy, s(R.string.share_copy)) { make({ Share.text(c.info, n, said = said()) }) { act.copy(it) } } }
+            if (n != null) {
+                val whole = x.stage == null; if (!whole) text(s(R.string.share_part)); fun pdf() = Paper.make(act, c, n, x.jobs, whole = whole)
+                row(R.drawable.ic_get, s(R.string.save_pdf), s(R.string.save_pdf_why)) { make({ runCatching { Paper.keep(act, pdf()) }.getOrNull() }) { u -> if (u == null) stage.say(s(R.string.share_failed)) else stage.say(s(R.string.saved_pdf), s(R.string.saved_open)) { if (!Paper.open(act, u, "application/pdf")) stage.say(s(R.string.saved_none)) } } }
+                row(R.drawable.ic_page, s(R.string.share_pdf), s(R.string.share_pdf_why)) { make({ runCatching { pdf() }.getOrNull() }) { f -> if (f == null) stage.say(s(R.string.share_failed)) else Paper.send(act, f) } }
+                row(R.drawable.ic_share, s(R.string.share_notes)) { make({ Share.text(c.info, n) }) { act.send(it) } }
+                row(R.drawable.ic_file, s(R.string.share_with)) { make({ Share.text(c.info, n, said()) }) { act.send(it) } }; row(R.drawable.ic_copy, s(R.string.share_copy)) { make({ Share.text(c.info, n) }) { act.copy(it) } } }
             if (x.rows.isNotEmpty()) row(R.drawable.ic_quote, s(R.string.share_all)) { act.send(x.rows.joinToString("\n") { "[${Said.clock(it.from)}] " + (label(it.voice)?.let { n -> "$n: " } ?: "") + it.text }) }
             if (x.sound) row(R.drawable.ic_mic, s(R.string.share_sound), s(R.string.share_sound_why)) { make({ runCatching { Paper.sound(act, c, app.store.sound(cid)) }.getOrNull() }) { f -> if (f == null) stage.say(s(R.string.share_failed)) else Paper.send(act, f) } }
         }
@@ -370,16 +362,17 @@ class TopicCard(c: Context) : FrameLayout(c) {
     fun show(n: Int, t: com.jubayed.baithak.core.Topic, open: Boolean, flip: () -> Unit, hear: (Line) -> Unit) {
         number.say("$n"); title.say(t.title); time.here = t.ms >= 60_000; time.say(Said.long(t.ms)); result.here = t.result.isNotEmpty(); result.say(t.result); turn.rotation = if (open) 180f else 0f
         points.here = open; points.removeAllViews(); val bare = t.result.isEmpty()
-        if (open) for (l in t.points) points.put(context.line { gravity = Gravity.TOP; pad(10, 7, 10, 7); press(null, 12, give = .01f); put(View(context).apply { background = round(look.soft, px(3)) }, 5, 5, t = 9, r = 12); put(context.words(l.text, if (bare) Type.BODY else Type.SMALL, if (bare) look.ink else look.ink.at(.82f)), 0, FIT, 1f); tap("Button") { hear(l) } }, FILL)
+        if (open) for (l in t.points) points.put(context.line { gravity = Gravity.TOP; pad(10, 7, 10, 7); press(null, 12, give = .01f); put(View(context).apply { background = round(look.soft, px(3)) }, 5, 5, t = 9, r = 12); put(context.words("", if (bare) Type.BODY else Type.SMALL, if (bare) look.ink else look.ink.at(.82f)).apply { text = coded(context, l.text) }, 0, FIT, 1f); tap("Button") { hear(l) } }, FILL)
         card.press(round(look.card, px(24)), 24, give = .012f); card.tap("Button") { flip() }; card.contentDescription = listOf("$n", t.title, t.result).filter { it.isNotEmpty() }.joinToString(". ")
     }
 }
-/** What was between ` marks stands in typewriter letters, so that a command or an address can be told letter by letter. */
+/** What was between ` marks stands in typewriter letters, so that a command or an address can be told letter by letter, and what was between ** marks in heavier ones. */
 fun coded(c: Context, s: String): CharSequence {
-    if ('`' !in s) return s; val out = android.text.SpannableStringBuilder(); var on = false
-    for ((i, p) in s.split('`').withIndex()) { val a = out.length; out.append(p); on = i % 2 == 1; if (on && p.isNotEmpty()) { out.setSpan(Typed(c.look.ink.at(.07f)), a, out.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) } }
-    return out
+    if ('`' !in s && "**" !in s) return s; val out = android.text.SpannableStringBuilder(); var at = 0
+    for (m in MARKED.findAll(s)) { out.append(s, at, m.range.first); val a = out.length; val code = m.groupValues[1].isNotEmpty(); out.append(m.groupValues[if (code) 1 else 2].replace("`", "")); out.setSpan(if (code) Typed(c.look.ink.at(.07f)) else Bold(c, 650), a, out.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE); at = m.range.last + 1 }
+    return out.append(s.substring(at).replace("**", "").replace("`", ""))
 }
+private val MARKED = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*")
 /** Typewriter letters on a faint ground, in the size that sits well beside the others. */
 class Typed(private val ground: Int) : android.text.style.MetricAffectingSpan() {
     override fun updateDrawState(p: android.text.TextPaint) { updateMeasureState(p); p.bgColor = ground }
@@ -406,8 +399,9 @@ class StepCard(c: Context) : FrameLayout(c) {
     fun show(n: Int, t: com.jubayed.baithak.core.Step, hear: (Line) -> Unit, copy: (String) -> Unit) {
         number.say("$n"); number.contentDescription = context.getString(R.string.step_n, n); title.text = coded(context, t.title); does.removeAllViews()
         fun row(l: Line, mark: View, w: Int, warn: Boolean) = does.put(context.line { gravity = Gravity.TOP; pad(2, 6, 8, 6); press(null, 12, give = .01f); put(mark, w, FIT, t = if (warn) 2 else 0, r = 10); put(context.words("", Type.BODY, if (warn) look.ink.at(.86f) else look.ink).apply { text = coded(context, l.text) }, 0, FIT, 1f); tap("Button") { hear(l) }; typedIn(l.text)?.let { x -> hold { copy(x) } } }, FILL)
-        t.does.forEachIndexed { i, l -> row(l, context.words("${i + 1}", Type.TINY, look.soft).apply { gravity = Gravity.END; pad(0, 3, 0, 0) }, 26, false) }
-        for (l in t.mind) row(l, context.box { lay(context.picture(R.drawable.ic_warn, look.bad), 18, 18, Gravity.END or Gravity.TOP) }, 26, true)
+        fun warn(l: Line) = row(l, context.box { lay(context.picture(R.drawable.ic_warn, look.bad), 18, 18, Gravity.END or Gravity.TOP) }, 26, true)
+        var i = 0; for (l in t.does) if (l.text.startsWith("\t! ")) warn(l.copy(text = l.text.substring(3))) else if (l.text.startsWith("\t")) row(l.copy(text = l.text.trim()), context.box { lay(View(context).apply { background = round(look.soft, px(3)) }, 4, 4, Gravity.END or Gravity.TOP).apply { (layoutParams as FrameLayout.LayoutParams).topMargin = dp(9) } }, 44, false) else row(l, context.words("${++i}", Type.TINY, look.soft).apply { gravity = Gravity.END; pad(0, 3, 0, 0) }, 26, false)
+        t.mind.forEach(::warn)
     }
 }
 
@@ -466,20 +460,10 @@ class NoteRow(c: Context) : LinearLayout(c) {
     private val look = c.look; private val face = Face(c, 26); private lateinit var text: TextView; private lateinit var under: TextView; private val time = c.words("", Type.TINY, look.soft, 1)
     init { gravity = Gravity.TOP; pad(24, 8, 24, 8); press(); put(face, r = 14); put(c.column { text = put(c.words(""), FILL); under = put(c.words("", Type.SMALL, look.soft), FILL, t = 2) }, 0, FIT, 1f, t = 1); put(time, l = 14, t = 4) }
     fun words(s: CharSequence) { text.text = s }
-    fun show(s: String, who: String?, more: String, at: String?, hue: Int) { face.here = who != null; if (who != null) face.show(who, hue, bare = who.any(Char::isDigit)); text.text = named(context, who, s); under.say(more); under.here = more.isNotEmpty(); time.here = at != null; time.say(at ?: "") }
+    fun show(s: String, who: String?, more: String, at: String?, hue: Int) { face.here = who != null; if (who != null) face.show(who, hue, bare = who.any(Char::isDigit)); text.text = named(context, who, coded(context, s)); under.say(more); under.here = more.isNotEmpty(); time.here = at != null; time.say(at ?: "") }
 }
 /** Heavier letters of the same family inside a line. */
 class Bold(c: Context, weight: Int = 600) : android.text.style.MetricAffectingSpan() { private val face = Letters.of(c, weight); override fun updateDrawState(p: android.text.TextPaint) { p.typeface = face }; override fun updateMeasureState(p: android.text.TextPaint) { p.typeface = face } }
-
-/** One person of the call: the name, and how much of the talking was theirs. */
-class PersonRow(c: Context) : LinearLayout(c) {
-    private val look = c.look; private val face = Face(c, 44); private lateinit var name: TextView; private lateinit var share: TextView; private val part = Part(c); val edit: ImageView = c.icon(R.drawable.ic_edit, R.string.call_name, look.soft) {}
-    init { gravity = Gravity.CENTER_VERTICAL; pad(24, 9, 12, 9); press(); put(face, r = 16); put(c.column { put(c.line { name = put(c.words("", Type.NAME, lines = 1), 0, FIT, 1f, r = 8); share = put(c.words("", Type.SMALL, look.soft, 1)) }, FILL); put(part, FILL, 7, t = 8) }, 0, FIT, 1f); put(edit, l = 4) }
-    fun show(hue: Int, who: String, talked: String, much: Float, guess: Boolean) { face.show(who, hue, bare = who.any(Char::isDigit)); name.say(if (guess) context.getString(R.string.who_maybe, who) else who); share.say(talked); part.show(much, look.dye(hue)) }
-    /** Their part of the talking as a line. */
-    private class Part(c: Context) : View(c) { private val p = Paint(Paint.ANTI_ALIAS_FLAG); private var much = 0f; private var tone = 0; private val sunk = c.look.sunk; fun show(v: Float, color: Int) { much = v; tone = color; invalidate() }
-        override fun onDraw(c: Canvas) { val r = height / 2f; p.color = sunk; c.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, p); p.color = tone; c.drawRoundRect(0f, 0f, maxOf(height.toFloat(), width * much.coerceIn(0f, 1f)), height.toFloat(), r, r, p) } }
-}
 
 /** A stretch of the talk: the owner's in gold on the right, the others' on the left under their face. */
 @SuppressLint("ClickableViewAccessibility")

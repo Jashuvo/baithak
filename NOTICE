@@ -37,7 +37,7 @@ In the app, fetched by tools/libs.sh and by Gradle, not in this repository
 Fetched by the app, from their makers, only when the owner chooses them
   Transcribe 2 Nano, Cohere (Apache License 2.0). Parakeet Redux, Moondream, made from Parakeet TDT 0.6B, NVIDIA
   (CC BY 4.0). Parakeet TDT 110M, NVIDIA (CC BY 4.0). Rumble-2-Flash, Reson8 (Apache License 2.0). Nemotron 3
-  Diarization, NVIDIA (OpenMDW License Agreement 1.1). TitaNet Small, NVIDIA (Apache License 2.0). Gemma 4 E2B, Google
+  Diarization, NVIDIA (OpenMDW License Agreement 1.1). TitaNet Small, NVIDIA (Apache License 2.0). Gemma 4 E2B and E4B, Google
   (Apache License 2.0). app/src/main/assets/NOTICE.txt says what the app changes in them after the download.
 
 The Apache License 2.0 is the text in LICENSE.

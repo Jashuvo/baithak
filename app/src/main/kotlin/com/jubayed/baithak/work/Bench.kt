@@ -17,7 +17,7 @@ import com.jubayed.baithak.core.brain.Brain
 import com.jubayed.baithak.core.brain.Fuller
 import com.jubayed.baithak.core.brain.Kept
 import com.jubayed.baithak.core.brain.LlamaServer
-import com.jubayed.baithak.core.brain.Scribe
+import com.jubayed.baithak.core.brain.Writer
 import com.jubayed.baithak.core.speech.Heard
 import com.jubayed.baithak.core.speech.Known
 import com.jubayed.baithak.core.speech.Recognizer
@@ -157,7 +157,7 @@ class Bench(private val app: App) {
         val key = "voices:${c.id}"; val turns = File(half(c.id), "turns"); if (app.prefs.tries(key) >= 2 && !turns.exists() || app.prefs.tries(key) >= 4) { s.voices(c.id, 1); app.prefs.tries(key, 0); return }
         app.prefs.tries(key, app.prefs.tries(key) + 1); at(c.id, What.VOICES, 0f); cancel = false
         recognizer?.close(); recognizer = null; opened = ""
-        val there = s.inIt(c.id); val two = !c.flat && !c.group && c.name != null; val least = if (two) maxOf(15_000L, talk / 12) else 2_500L
+        val there = s.inIt(c.id); val two = !c.flat && !c.group && c.name != null; val least = if (two) maxOf(15_000L, talk / 12) else maxOf(2_500L, talk / 80)
         try {
             val sorted = CallAudio(raw).use { a -> val even = com.jubayed.baithak.core.audio.Evened(a.frames, { x, y -> a.read(Who.THEM, x, y) }) { !cancel }; VoiceModels.sort(models.root, THREADS, a.frames, rows.map { it.from to it.to }, least, even::read, most = there.size.takeIf { it > 0 } ?: Int.MAX_VALUE, kept = turns) { p -> at(c.id, What.VOICES, p); !cancel } } ?: return Unit.also { app.prefs.tries(key, 0) }
             val by = ByVoice(sorted); val n = by.voices.size
@@ -207,7 +207,7 @@ class Bench(private val app: App) {
     }
 
     /** The language model has come: the latest calls get their summaries from it too. What was ticked, moved or written by hand stays. */
-    fun fullerNow(most: Int = 6) { hand.execute { val s = app.store; val by = models.brain?.nameWithoutExtension ?: return@execute; s.calls("stage='READY' AND began>?", System.currentTimeMillis() - 30L * 86_400_000).take(most).filter { c -> s.notes(c.id)?.let { it.by != by } == true }.forEach { s.stage(it.id, Stage.NOTES) } }; wake() }
+    fun fullerNow(most: Int = 4) { hand.execute { val s = app.store; val by = models.brain?.nameWithoutExtension ?: return@execute; s.calls("stage='READY' AND began>?", System.currentTimeMillis() - 30L * 86_400_000).take(most).filter { c -> s.notes(c.id)?.let { it.by != by } == true }.forEach { s.stage(it.id, Stage.NOTES) } }; wake() }
 
     private fun notes(call: Call) {
         echoes(call); voices(call); if (urgent) return; val c = app.store.call(call.id) ?: return
@@ -216,23 +216,30 @@ class Bench(private val app: App) {
         if (said.sumOf { it.text.length } < 12) { s.stage(c.id, Stage.EMPTY); s.raw(c.id).let { if (it.exists()) { Sound.pack(it, s.sound(c.id)); it.delete() } }; return }
         val jots = s.jots(c.id).lines().map(String::trim).filter(String::isNotEmpty)
         val draft = rules(c, said, jots)
-        val f = models.brain?.takeIf { app.prefs.fuller }; var best = draft; var stopped = false; var sofar: CallNotes? = null; val key = "brain:${c.id}"
-        if (f != null) {
+        val first = models.brain?.takeIf { app.prefs.fuller }; var best = draft; var stopped = false; var sofar: CallNotes? = null; val key = "brain:${c.id}"
+        if (first != null) {
+            var f: File = first
             if (Live.on) { later += c.id; return }
             // Stopped again and again without getting any further: this phone has no room for the model just now.
-            val name = f.nameWithoutExtension; fun further() { val far = Kept(NoBrain, half(c.id), name).count; if (far > app.prefs.tries("$key:far")) { app.prefs.tries(key, 0); app.prefs.tries("$key:far", far) } }
+            var name = f.nameWithoutExtension; fun further() { val far = Kept(NoBrain, half(c.id), name).count; if (far > app.prefs.tries("$key:far")) { app.prefs.tries(key, 0); app.prefs.tries("$key:far", far) } }
             while (true) {
-                further(); stopped = app.prefs.tries(key) >= 3; if (stopped) break
+                further()
+                if (app.prefs.tries(key) >= 3) {
+                    // There is a smaller one that writes them too: the bigger one is not asked again.
+                    if (f.name == Fuller.better.files.single()) app.prefs.broken = f.name; val other = models.brain
+                    if (other == null || other == f) { stopped = true; break }
+                    brain?.close(); brain = null; f = other; name = f.nameWithoutExtension; app.prefs.tries(key, 0)
+                }
                 app.prefs.tries(key, app.prefs.tries(key) + 1)
-                var got: CallNotes? = null; fuller = true; try { got = think(c, f) { b -> Scribe(Kept(gently(b), half(c.id), name), c.info, said, draft, jots).write(name, soon = { n -> sofar = n; if (c.title == null) s.sofar(c.id, n) }) { p -> look(p); at(c.id, What.NOTES, p); !cancel && !urgent && !Live.on } } } finally { fuller = false }
+                var got: CallNotes? = null; fuller = true; try { got = think(c, f) { b -> Writer.write(Kept(gently(b), half(c.id), name), c.info, said, draft, jots, name, soon = { n -> sofar = n; if (c.title == null) s.sofar(c.id, n) }) { p -> look(p); at(c.id, What.NOTES, p); !cancel && !urgent && !Live.on } } } finally { fuller = false }
                 // The model's program was stopped, not this app: what it has answered is kept, so it is started again for the rest.
                 if (got == null) { Thread.sleep(3_000); continue }; best = got
                 if (Live.on && !best.told) { app.prefs.tries(key, 0); later += c.id; return }; if (cancel && !best.told) { app.prefs.tries(key, 0); return }
                 break
             }
             // The topics it did find are worth more than none, and "Try again" goes on from there.
-            if (stopped) sofar?.let { best = draft.copy(topics = it.topics, chapters = it.chapters, steps = it.steps, needs = it.needs, tools = it.tools, troubles = it.troubles) }
-            app.prefs.tries(key, 0); app.prefs.tries("$key:far", 0); if (best.told && f.parentFile?.name == Fuller.pack.id) models.settled()
+            if (stopped) sofar?.let { best = it.copy(tasks = draft.tasks) }
+            app.prefs.tries(key, 0); app.prefs.tries("$key:far", 0); if (best.told && f.parentFile?.name in listOf(Fuller.better.id, Fuller.pack.id)) models.settled()
         }
         s.notes(c.id, best); if (!stopped) half(c.id).deleteRecursively(); if (stopped && said.size > 12) s.stage(c.id, Stage.READY, NO_ROOM)
         val raw = s.raw(c.id); if (raw.exists()) { if (app.prefs.keepDays == 0 || Sound.pack(raw, s.sound(c.id))) raw.delete() }
@@ -256,7 +263,8 @@ class Bench(private val app: App) {
 
     /** How a model in Google's form is run: the file, on the graphics chip or not, how many threads, and how much it can hold. */
     internal var chip: (File, Boolean, Int, Int) -> Chip = { f, gpu, threads, room -> Quick(app, f, gpu, threads, room) }
-    private val here by lazy { "${android.os.Build.FINGERPRINT} ${app.packageManager.getPackageInfo(app.packageName, 0).longVersionCode}" }
+    private val phone by lazy { "${android.os.Build.FINGERPRINT} ${app.packageManager.getPackageInfo(app.packageName, 0).longVersionCode}" }
+    private var here = ""
     /**
      * Opens what writes the notes. The graphics chip gets the work once it has shown that it reckons right on this phone, else the processor. Until
      * then it counts as one that cannot: should the whole phone give in over it, the next try goes the other way.
@@ -264,7 +272,7 @@ class Bench(private val app: App) {
     private fun ready(file: File): Brain {
         brain?.let { return it }
         if (!file.name.endsWith(Fuller.CHIP)) { val dir = File(app.applicationInfo.nativeLibraryDir); app.pace.engine = "llama"; return LlamaServer(File(dir, "libllama_server.so"), dir, file, File(app.cacheDir, "brain.sock"), THREADS, 6_144, { wire(it) }).also { brain = it } }
-        val how = app.prefs.chip.takeIf { it.startsWith("$here ") }?.substringAfterLast(' ')
+        here = "$phone ${file.name}"; val how = app.prefs.chip.takeIf { it.startsWith("$here ") }?.substringAfterLast(' ')
         if (how == null || how == "gpu") {
             if (how == null) app.prefs.chip = "$here cpu"; val b = chip(file, true, THREADS, ROOM)
             val fine = try { b.open(); how == "gpu" || Chip.sane(b) } catch (e: Exception) { Log.w("Baithak", "the graphics chip: $e"); app.pace.trouble(e); false }
@@ -272,7 +280,7 @@ class Bench(private val app: App) {
             b.close(); app.prefs.chip = "$here cpu"
         }
         val b = chip(file, false, THREADS, ROOM); app.pace.engine = "cpu"
-        try { b.open() } catch (e: Exception) { b.close(); if (how == "cpu") app.prefs.chip = here + Models.NONE; throw e }
+        try { b.open() } catch (e: Exception) { b.close(); if (how == "cpu") { app.prefs.chip = here + Models.NONE; app.prefs.broken = file.name }; throw e }
         brain = b; return b
     }
     /** A brain that waits between two questions while the phone is warm, and notes how fast it is. */
@@ -332,7 +340,7 @@ class Bench(private val app: App) {
         /** Behind whatever is on the screen, but not in Android's background group, which on many phones means the two slowest cores. */
         private const val PACE = Process.THREAD_PRIORITY_DEFAULT + 6 * Process.THREAD_PRIORITY_LESS_FAVORABLE
         /** How much the notes model holds at once, in pieces of words. */
-        private const val ROOM = 8_192
+        private const val ROOM = 12_288
         /** How long the notes wait for a warm phone before they look again. */
         private const val LULL = 5_000L
         private val THREADS = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)

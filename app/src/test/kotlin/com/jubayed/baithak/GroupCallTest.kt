@@ -42,7 +42,7 @@ class GroupCallTest {
         System.getProperty("baithak.keep")?.let { to -> app.store.writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }; app.store.close(); for (d in listOf("databases", "files")) File(app.dataDir, d).walkTopDown().onEnter { it.name != "models" }.filter { it.isFile }.forEach { it.copyTo(File(to, it.relativeTo(app.dataDir).path), overwrite = true) }; return }
         app.bench.wake()
         until(100, "the notes") { app.store.call(c.id)?.stage == Stage.READY }; println("%.0f s of work for %.0f s of talk".format((System.nanoTime() - t) / 1e9, theirs.size / 16e3))
-        val call = app.store.call(c.id)!!; val notes = app.store.notes(c.id)!!; println(com.jubayed.baithak.core.Share.text(call.info, notes, said = app.store.transcript(c.id)))
+        val call = app.store.call(c.id)!!; val notes = app.store.notes(c.id)!!; println(com.jubayed.baithak.core.Share.text(call.info, notes))
         assertTrue(call.voices in few.toInt()..many.toInt(), "${call.voices} voices"); val rows = app.store.rows(c.id); assertTrue(rows.all { it.who == Who.THEM && it.voice in 1..call.voices }); assertTrue(rows.zipWithNext().all { (a, b) -> a.from <= b.from })
         assertTrue(rows.mapNotNull { it.voice }.toSet().size == call.voices); assertTrue(notes.people.size >= few.toInt())
         // Listening for the voices once more, from the packed sound, comes to the same people.
