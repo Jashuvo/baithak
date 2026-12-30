@@ -61,5 +61,9 @@ class Pace(private val context: Context) {
     private fun size(f: File): Long = if (f.isDirectory) f.listFiles().orEmpty().sumOf(::size) else f.length()
     fun room(): Pair<Int, Int> { val models = size(File(context.filesDir, "models")); return (models / 1_000_000).toInt() to ((size(context.filesDir) - models + size(context.getDatabasePath("x").parentFile ?: context.filesDir)) / 1_000_000).toInt() }
 
+    /** The last thing that went wrong, as the program names it: what kind and where in the code, nothing of a call. */
+    fun trouble(e: Throwable) { val root = generateSequence(e) { it.cause }.last(); val at = (root.stackTrace.asSequence() + e.stackTrace).firstOrNull { it.className.startsWith("com.jubayed.") || it.className.length < 6 }; p.edit().putString("trouble", "${root.javaClass.simpleName}${at?.let { " in ${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" } ?: ""}, ${java.time.LocalDate.now()}").apply() }
+    val trouble: String? get() = p.getString("trouble", null)
+
     val phone: String get() = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
 }

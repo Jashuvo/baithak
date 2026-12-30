@@ -82,7 +82,7 @@ class Home(act: MainActivity, first: Int = 0) : Page(act) {
     private enum class State { LIVE, FETCH, STOPPED, MODEL, REFUSED, OFF, READY, ASKS, DOING, DOWN, SETUP, NONE, ASKING, AGAIN, BETTER }
     private val calm = setOf(State.READY, State.ASKS, State.NONE, State.DOWN, State.OFF, State.REFUSED, State.LIVE)
     private class Person(val name: String, val calls: Int, val last: Long, val mine: Int, val theirs: Int) { override fun equals(other: Any?) = other is Person && other.name == name && other.calls == calls && other.last == last && other.mine == mine && other.theirs == theirs; override fun hashCode() = name.hashCode() }
-    private class Read(val lines: List<CallLine>, val open: List<Job>, val done: List<Job>, val people: List<Person>, val apps: List<String>, val state: State, val words: String?, val stages: Map<Long, String?>, val live: Call?)
+    private class Read(val lines: List<CallLine>, val open: List<Job>, val done: List<Job>, val people: List<Person>, val apps: List<String>, val state: State, val words: String?, val stages: Map<Long, String?>, val live: Call?, /** The topics that are there of the latest call while its notes are being written. */ val sofar: String?)
 
     /** The two other parts are filled a moment after the first one is on the screen, or as soon as a finger goes there. */
     private var warm = false; private var read: Read? = null
@@ -96,7 +96,7 @@ class Home(act: MainActivity, first: Int = 0) : Page(act) {
             h.step == Helper.Step.READY -> if (app.prefs.auto == "ask") State.ASKS else State.READY; h.looking -> State.NONE; h.doing != null -> State.DOING; h.step == Helper.Step.START -> State.DOWN; h.step == Helper.Step.OLD_ANDROID && has -> State.NONE; else -> State.SETUP
         }
         val by = open.groupBy { it.name }; val apps = lines.mapNotNull { it.call.app }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }; apps.forEach { Apps.icon(app, it) }
-        Read(lines, open, app.store.finished(), app.store.people().map { (n, k, at) -> val l = by[n].orEmpty(); Person(n, k, at, l.count { Tell.mine(it.task) }, l.count { !Tell.mine(it.task) }) }, apps, state, if (state == State.DOING) h.doing?.let { s(it) } else if (state == State.DOWN) h.wrong else (m.fetch as? Models.Fetch.Stopped)?.why, lines.associate { it.call.id to Tell.stage(act, it.call, b) }, live)
+        Read(lines, open, app.store.finished(), app.store.people().map { (n, k, at) -> val l = by[n].orEmpty(); Person(n, k, at, l.count { Tell.mine(it.task) }, l.count { !Tell.mine(it.task) }) }, apps, state, if (state == State.DOING) h.doing?.let { s(it) } else if (state == State.DOWN) h.wrong else (m.fetch as? Models.Fetch.Stopped)?.why, lines.associate { it.call.id to Tell.stage(act, it.call, b) }, live, lines.firstOrNull()?.call?.takeIf { it.stage == Come.NOTES && it.title == null }?.let { c -> app.store.notes(c.id)?.topics?.takeIf { it.isNotEmpty() }?.let { l -> s(R.string.stage_sofar, l.joinToString(", ") { it.title }) } })
     }) { r -> read = r; showCalls(r); if (warm || pager.place != 0f) others() else view.postDelayed({ others() }, 400); val today = LocalDate.now(); foot.count(1, r.open.count { Tell.mine(it.task) && it.task.due != null && it.task.due!!.date <= today }); act.arrived() }
 
     private fun showCalls(r: Read) {
@@ -104,7 +104,7 @@ class Home(act: MainActivity, first: Int = 0) : Page(act) {
         val lines = r.lines.filter { it.call.id != r.live?.id && (from == null || it.call.app == from) }; state(r)?.let { out += it }
         if (r.apps.size > 1) out += Cell("apps", "apps", listOf(r.apps, from), make = { Strip(it).apply { pad(0, 8, 0, 4) } }) { v -> apps(v as Strip, r.apps) }
         // The latest call stands first, with what it came to; the others are rows.
-        val top = lines.firstOrNull(); if (top != null) { val stage = r.stages[top.call.id]; out += Cell("latest", "latest", listOf(top, stage, today), make = { HeroCard(it) }) { v -> (v as HeroCard).show(top, stage); v.card.tap { act.go(CallPage(act, top.call.id).apply { paper = look.dye(Hue.of(top.call)) }, v.card) }; v.card.hold { callSheet(act, top.call) } } }
+        val top = lines.firstOrNull(); if (top != null) { val stage = r.stages[top.call.id]; out += Cell("latest", "latest", listOf(top, stage, today, r.sofar), make = { HeroCard(it) }) { v -> (v as HeroCard).show(top, stage, r.sofar); v.card.tap { act.go(CallPage(act, top.call.id).apply { paper = look.dye(Hue.of(top.call)) }, v.card) }; v.card.hold { callSheet(act, top.call) } } }
         offer(r)?.let { out += it }
         var month: YearMonth? = null
         for (l in lines.drop(1)) { val c = l.call; val stage = r.stages[c.id]
@@ -201,16 +201,16 @@ val View.large get() = resources.configuration.fontScale > 1.25f
 
 /** The latest call, large and in that person's colour: who it was with, what it came to, and how much is left to do. */
 class HeroCard(c: Context) : FrameLayout(c) {
-    private val face = Face(c, 46, badge = true); private lateinit var name: TextView; private lateinit var time: TextView; private lateinit var gist: TextView; private lateinit var mine: TextView; private lateinit var theirs: TextView; private lateinit var foot: View; private val seam = Seam(c, Look.INK, Look.INK.at(.14f)); private lateinit var dot: View
+    private val face = Face(c, 46, badge = true); private lateinit var name: TextView; private lateinit var time: TextView; private lateinit var gist: TextView; private lateinit var mine: TextView; private lateinit var theirs: TextView; private lateinit var foot: View; private val seam = Seam(c, Look.INK, Look.INK.at(.14f)); private lateinit var dot: View; private lateinit var soon: TextView
     val card: LinearLayout = c.column(20, 20, 20, 20) {
         put(c.line { put(face, r = 11); put(c.column { put(c.line { name = put(c.words("", Type.NAME, Look.INK, 1), 0, FIT, 1f); dot = put(View(c).apply { background = round(Look.INK, px(4)) }, 8, 8, l = 8, r = 4) }, FILL); time = put(c.words("", Type.SMALL, Look.INK.at(.72f), 1), FILL) }, 0, FIT, 1f) }, FILL)
-        gist = put(c.words("", Type.TITLE, Look.INK, 5), FILL, t = 18); put(seam, FILL, t = 14)
+        gist = put(c.words("", Type.TITLE, Look.INK, 5), FILL, t = 18); put(seam, FILL, t = 14); soon = put(c.words("", Type.SMALL, Look.INK.at(.78f), 4), FILL, t = 12)
         foot = put(c.line { fun pill(ink: Int, g: Int) = put(c.words("", Type.LABEL, ink, 1).apply { gravity = Gravity.CENTER; minHeight = dp(38); pad(15, 0); background = round(g, px(13)) }, r = 8)
             mine = pill(WHITE, Look.INK); theirs = pill(Look.INK, Look.INK.at(.11f)) }, FILL, t = 18)
     }
     init { pad(12, 10, 12, 10); lay(card, FILL, FIT) }
-    fun show(l: CallLine, stage: String?) {
-        val c = l.call; val hue = Hue.of(c); val dye = context.look.dye(hue); if (card.tag != dye) { card.tag = dye; card.press(round(dye, px(BLOCK)), BLOCK, Look.INK, give = .018f) }
+    fun show(l: CallLine, stage: String?, sofar: String? = null) {
+        val c = l.call; val hue = Hue.of(c); soon.here = stage != null && sofar != null; soon.say(sofar ?: ""); val dye = context.look.dye(hue); if (card.tag != dye) { card.tag = dye; card.press(round(dye, px(BLOCK)), BLOCK, Look.INK, give = .018f) }
         face.under = dye; face.show(c.name, hue, app = c.app, turned = true, many = c.group || c.voices > 1); name.say(Tell.name(context, c)); dot.here = !c.seen && c.stage == Come.READY; dot.contentDescription = context.getString(R.string.fresh)
         time.say(listOfNotNull(Tell.up(Said.day(c.day, LocalDate.now())) + ", " + Tell.time(context, c.info.began.toLocalTime()), Said.long(c.ms).takeUnless { large }).joinToString("  ·  "))
         gist.say(stage ?: c.gist ?: c.title ?: ""); gist.type(if (stage != null) Type.HEAD else if (gist.text.length > 100 || large) Type.LESS else Type.TITLE); seam.here = stage != null && c.stage != Come.EMPTY; seam.show(Tell.share(context, c) ?: 0f)
@@ -231,7 +231,7 @@ class CallRow(c: Context) : LinearLayout(c) {
     /** [person]: the list is all about them, so the day stands in for the name. */
     fun show(l: CallLine, stage: String?) {
         val c = l.call; val today = LocalDate.now(); face.show(c.name, Hue.of(c), app = c.app, many = c.group || c.voices > 1); name.say(Tell.name(context, c)); dot.here = !c.seen && c.stage == Come.READY; dot.contentDescription = context.getString(R.string.fresh)
-        time.say(Tell.ago(context, c, today)); gist.say(stage ?: c.gist ?: c.title ?: Said.long(c.ms)); gist.setTextColor(if (c.trouble == Bench.NO_MODEL) look.bad else look.soft); count.show(if (stage == null) l.mine else 0, look.thread(0))
+        time.say(Tell.ago(context, c, today)); gist.say(stage ?: c.gist ?: c.title ?: Said.long(c.ms)); gist.setTextColor(if (c.trouble == Bench.NO_MODEL || c.trouble == Bench.NO_WORDS) look.bad else look.soft); count.show(if (stage == null) l.mine else 0, look.thread(0))
         contentDescription = listOfNotNull(name.text, time.text, c.app?.let { Apps.label(context, it) }, gist.text, if (l.mine > 0 && stage == null) context.getString(R.string.for_you_n, l.mine) else null).joinToString(", ")
     }
 }

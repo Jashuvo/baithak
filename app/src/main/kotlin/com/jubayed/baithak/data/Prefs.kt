@@ -50,6 +50,12 @@ class Prefs(context: Context) {
     /** Wireless debugging was switched on by this app, and is this app's to switch off. */
     var wirelessOurs: Boolean get() = p.getBoolean("wireless", false); set(v) = put("wireless", v)
 
+    /** How often a piece of work was begun and not finished, because something stopped the app. Written at once: the next moment may be the last. */
+    fun tries(what: String) = p.getInt("tries:$what", 0)
+    fun tries(what: String, n: Int) { p.edit().apply { if (n == 0) remove("tries:$what") else putInt("tries:$what", n) }.commit() }
+    /** The version that ran last, to see an update once. */
+    var ran: Long get() = p.getLong("ran", 0); set(v) = put("ran", v)
+
     companion object {
         fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
         fun String.unhex() = ByteArray(length / 2) { substring(it * 2, it * 2 + 2).toInt(16).toByte() }

@@ -105,7 +105,7 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
     override fun refresh() = load({
         val s = app.store; val c = s.call(cid); if (c == null) null else {
             val b = app.bench; val rows = s.rows(cid).filter { !it.text.isNullOrBlank() }; val sound = s.sound(cid).exists(); if (r == null && sound) player.warm()
-            Read(c, if (c.title != null) s.notes(cid) else null, s.tasks(cid), s.before(c), rows, s.lanes(cid), s.marks(cid), s.jots(cid), Tell.stage(act, c, b), b.doing?.takeIf { it.call == cid }?.share, sound, c.name?.let { n -> s.count(n) - 1 } ?: 0, s.inIt(cid))
+            Read(c, if (c.title != null || c.stage == com.jubayed.baithak.data.Stage.NOTES) s.notes(cid) else null, s.tasks(cid), s.before(c), rows, s.lanes(cid), s.marks(cid), s.jots(cid), Tell.stage(act, c, b), b.doing?.takeIf { it.call == cid }?.share, sound, c.name?.let { n -> s.count(n) - 1 } ?: 0, s.inIt(cid))
         }
     }) { x -> if (x == null) { if (stage.top === this) act.back() } else { val fresh = r == null; r = x; hues = Hue.all(x.call); tone = Hue.of(x.call); if (only > 0 && x.rows.none { it.voice == only }) only = -1; foot(); gaps(x); draw(); if (fresh) begin() } }
     private fun gaps(x: Read) { val g = ArrayList<LongRange>(); var end = 0L; for (w in x.rows) { if (w.from - end > 1_500) g += end + 350..w.from - 250; end = maxOf(end, w.to) }; player.gaps = g }
@@ -127,13 +127,14 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
         out += Cell("top", "top", listOf(gist, name, under, c.app, tone, has, tab, edge.top), make = { Crown(it, listOf(s(R.string.side_notes), s(R.string.side_words))) { i -> from = -1; if (i != tab) turn(i) } }) { v -> v as Crown; crown = v; v.show(edge.top + dp(56), look.dye(tone), c.app, name, under, gist); v.sides.here = has; v.sides.choose(tab); v.gist.tap { rename() }; v.who.tap { if (c.name != null) act.go(PersonPage(act, c.name)) else who(1) }; v.post { lift() } }
         if (Live.again == cid) out += Cell("again", "again", 0, make = { StateCard(it).apply { pad(12, 14, 12, 0) } }) { v -> (v as StateCard).show(s(R.string.again_title), s(R.string.again_text), s(R.string.again_yes)) { CallService.start(act, CallService.YES) } }
         x.stage?.let { t -> out += stageCell(t, x) }
+        if (c.trouble == Bench.FAILED || c.trouble == Bench.NO_ROOM) out += Cell("ask", "again-notes", c.trouble, make = { AskCard(it).apply { pad(12, 18, 12, 0) } }) { v -> (v as AskCard).show(R.drawable.ic_again, s(R.string.set_brain), s(if (c.trouble == Bench.FAILED) R.string.notes_failed else R.string.notes_room), s(R.string.notes_again)) { again() } }
         if (c.refused) out += Cell("say", "refused", 0, make = { v -> v.line(24, 20, 24, 0) { gravity = Gravity.TOP; put(v.picture(R.drawable.ic_warn, look.soft), 22, 22, r = 12); put(v.words(s(R.string.call_refused, Apps.label(act, c.app ?: "")), Type.SMALL, look.soft), 0, FIT, 1f) } })
         if (tab == 0) notes(out, x) else words(out, x)
         flow.show(out); sound()
     }
     private fun person(v: Int) { only = v; ribbon.only = v; draw() }
 
-    private fun stageCell(t: String, x: Read): Cell { val stuck = x.call.trouble == Bench.NO_MODEL; return Cell("stage", "stage", listOf(t, x.share, stuck), make = { v -> v.column(24, 22, 24, 4) { put(v.words("", Type.STRONG), FILL); put(Seam(v), FILL, t = 8); put(v.button(s(R.string.state_choose)) { act.go(SetupPage(act)) }, t = 14) } }) { v -> v as LinearLayout
+    private fun stageCell(t: String, x: Read): Cell { val stuck = x.call.trouble == Bench.NO_MODEL || x.call.trouble == Bench.NO_WORDS; return Cell("stage", "stage", listOf(t, x.share, stuck), make = { v -> v.column(24, 22, 24, 4) { put(v.words("", Type.STRONG), FILL); put(Seam(v), FILL, t = 8); put(v.button(s(R.string.state_choose)) { act.go(SetupPage(act)) }, t = 14) } }) { v -> v as LinearLayout
         (v.getChildAt(0) as TextView).say(t); (v.getChildAt(1) as Seam).apply { here = x.share != null; show(x.share ?: 0f) }; v.getChildAt(2).here = stuck } }
 
     // What came of it
@@ -145,31 +146,47 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
         if (n != null) {
             // The first sentence stands large at the top already.
             if (all) n.overview.filter { it.text.trim() != c.gist && !(n.told && it === n.overview.first() && c.gist != null) }.take(if (n.told) 6 else 3).forEachIndexed { i, l -> val v = if (n.told) -1 else by(l); val name = if (v > 0 && !c.info.many) null else if (v >= 0) Tell.short(act, c, v) else null; out += Cell("lead", "o$i", listOf(l, name, i), make = { LeadRow(it) }) { w -> (w as LeadRow).show(l.text, name, i == 0); w.tap { hear(l) } } }
+            val need = all && !n.told && x.stage == null && app.bench.models.let { m -> m.brain == null && m.offers && m.fetch == null } && !app.prefs.fullerNo
+            val offer = { t: Int -> out += Cell("fuller", "fuller", t, make = { AskCard(it) }) { v -> (v as AskCard).apply { pad(12, t, 12, 0) }.show(R.drawable.ic_spark, s(R.string.set_brain), s(R.string.fuller_text, Tell.gb(com.jubayed.baithak.core.brain.Fuller.pack.bytes)), s(R.string.fuller_get)) { getFuller(act) } }; Unit }
+            // Rules can follow a short call. A long one they only skim, so the way to better notes comes first there.
+            if (need && c.ms > 480_000) offer(18)
+            if (all) topics(out, n, x)
+            if (all) lines(out, R.string.call_decided, "d", n.decisions.filter { it.text.trim() != c.gist }, x)
             val jobs = x.jobs.filter { all || voice(it.task) == only || only == 0 && it.task.owner == Owner.BOTH }; val mine = jobs.filter { Tell.mine(it.task) }; val theirs = jobs.filterNot { Tell.mine(it.task) }
-            if (all || only == 0) { head(out, "h-mine", s(R.string.for_you), mine.count { !it.task.done }); tasks(out, mine, "task", today, false); if (all) out += Cell("plus", "plus", 0, make = { v -> v.line(12, 0, 24, 0) { minimumHeight = dp(50); press(); put(v.box { lay(v.picture(R.drawable.ic_add, look.soft), 22, 22, Gravity.CENTER) }, 48, 48); put(v.words(s(R.string.task_add), Type.BODY, look.soft), 0, FIT, 1f, l = 4) } }) { v -> v.tap("Button") { addTask() } } }
+            if (x.stage == null || jobs.isNotEmpty()) if (all || only == 0) { head(out, "h-mine", s(R.string.for_you), mine.count { !it.task.done }); tasks(out, mine, "task", today, false); if (all) out += Cell("plus", "plus", 0, make = { v -> v.line(12, 0, 24, 0) { minimumHeight = dp(50); press(); put(v.box { lay(v.picture(R.drawable.ic_add, look.soft), 22, 22, Gravity.CENTER) }, 48, 48); put(v.words(s(R.string.task_add), Type.BODY, look.soft), 0, FIT, 1f, l = 4) } }) { v -> v.tap("Button") { addTask() } } }
             if (theirs.isNotEmpty()) { val one = theirs.map { voice(it.task) }.distinct().size == 1 && theirs[0].task.owner != Owner.OTHER; head(out, "h-theirs", if (one) s(R.string.for_them, Tell.owner(act, theirs[0])) else s(R.string.todo_others), theirs.count { !it.task.done }); tasks(out, theirs, "task", today, false, who = !one) }
-            fun lines(title: Int, id: String, of: List<Line>) { val l = of.filter { all || by(it) == only }; if (l.isEmpty()) return; head(out, "h-$id", s(title)); l.forEachIndexed { i, a -> out += note(a, "$id$i", x) } }
-            lines(R.string.call_decided, "d", n.decisions.filter { it.text.trim() != c.gist })
+            if (!all) lines(out, R.string.call_decided, "d", n.decisions, x)
             val facts = n.facts.filter { all || by(it) == only }; val big = facts.mapNotNull { l -> Figure.of(l.text)?.let { l to it } }.take(8).let { l -> if (l.size < 2) emptyList() else l }; val plainer = facts.filter { l -> big.none { it.first === l } }
             if (facts.isNotEmpty()) { head(out, "h-f", s(R.string.call_facts))
                 if (big.isNotEmpty()) out += Cell("tiles", "tiles", big.map { it.first to by(it.first) }, make = { v -> Strip(v).apply { row.pad(12, 0, 4, 0); pad(0, 6, 0, 6) } }) { v -> v as Strip; v.row.removeAllViews(); for ((l, f) in big) v.row.put(FactTile(act).apply { show(f, l.text); tap("Button") { hear(l) } }, 176, FILL, r = 8) }
                 plainer.forEachIndexed { i, l -> out += note(l, "f$i", x) } }
-            if (all && n.points.isNotEmpty()) { head(out, "h-points", s(R.string.call_topics)); n.points.forEachIndexed { i, l -> out += note(l, "k$i", x) } }
-            else if (all && n.chapters.any { it.points.isNotEmpty() }) for ((k, p) in n.chapters.withIndex()) { if (p.points.isEmpty()) continue; head(out, "h-c$k", if (n.chapters.size > 1) p.title else s(R.string.call_topics), at = p.points.first()); p.points.forEachIndexed { i, l -> out += note(l, "c$k-$i", x) } }
+            if (all && (n.topics.isNotEmpty() || n.chapters.any { it.points.isNotEmpty() })) Unit
+            else if (all && n.points.isNotEmpty()) { head(out, "h-points", s(R.string.call_topics)); n.points.forEachIndexed { i, l -> out += note(l, "k$i", x) } }
             else if (!all) { val l = n.people.firstOrNull { it.voice == only }?.points.orEmpty(); if (l.isNotEmpty()) head(out, "h-said", s(R.string.call_said)); l.forEachIndexed { i, a -> out += note(a, "p$only-$i", x) } }
-            lines(R.string.call_open, "q", n.questions); lines(R.string.call_risks, "w", n.risks.take(4))
+            lines(out, R.string.call_open, "q", n.questions, x); lines(out, R.string.call_risks, "w", n.risks.take(4), x)
+            if (need && c.ms <= 480_000) offer(28)
             if (all && x.before.isNotEmpty()) { head(out, "h-before", s(R.string.call_before), x.before.size); tasks(out, x.before.take(5), "before", today, true) }
         }
         if (all && (n != null || x.jots.isNotBlank())) { head(out, "h-jots", s(R.string.call_jots)); out += Cell("jots", "jots", x.jots, make = { v -> v.words("", Type.BODY).apply { pad(24, 8, 24, 8); minHeight = dp(48); press() } }) { w -> (w as TextView).say(x.jots.ifBlank { s(R.string.call_jots_add) }); w.setTextColor(if (x.jots.isBlank()) look.soft else look.ink); w.tap { Sheet.type(stage, s(R.string.call_jots), x.jots, s(R.string.live_jot), many = true) { t -> Desk.does { app.store.jots(cid, t) } } } } }
         if (all && people.size > 1) { head(out, "h-who", s(R.string.call_talked)); val sum = people.sumOf { it.second }.coerceAtLeast(1)
             for ((v, ms) in people) { val name = label(v) ?: continue; val guess = v in c.guessed; out += Cell("person", "p$v", listOf(name, guess, ms, sum, hue(v)), make = { PersonRow(it) }) { w -> (w as PersonRow).show(hue(v), name, s(R.string.who_share, Said.long(ms), (ms * 100 / sum).toInt()), ms / sum.toFloat(), guess); w.tap { person(v) }; w.hold { if (v != 0) who(v) }; w.edit.visibility = if (v != 0) View.VISIBLE else View.INVISIBLE; w.edit.tap("Button") { who(v) } } } }
-        if (all && n != null && !n.told && x.stage == null && app.bench.models.let { m -> m.brain == null && m.offers && m.fetch == null } && !app.prefs.fullerNo) out += Cell("fuller", "fuller", 0, make = { AskCard(it).apply { pad(12, 28, 12, 0) } }) { v -> (v as AskCard).show(R.drawable.ic_spark, s(R.string.set_brain), s(R.string.fuller_text, Tell.gb(com.jubayed.baithak.core.brain.Fuller.pack.bytes)), s(R.string.fuller_get)) { getFuller(act) } }
         if (all && n != null) out += Cell("foot", "foot", 0, make = { v -> v.words(s(R.string.notes_foot), Type.SMALL, look.soft).pad(24, 32, 24, 12) })
         if (n == null && x.stage == null) out += Cell("foot", "none", 0, make = { v -> v.words(s(R.string.stage_empty), Type.BODY, look.soft).pad(24, 28, 24, 8) })
     }
+    private fun lines(out: ArrayList<Cell>, title: Int, id: String, of: List<Line>, x: Read) { val l = of.filter { only == -1 || by(it) == only }; if (l.isEmpty()) return; head(out, "h-$id", s(title)); l.forEachIndexed { i, a -> out += note(a, "$id$i", x) } }
+    /** Which topics show their points. A short list stands open; of a long one the results come first, and a tap opens the rest. */
+    private var open: Set<Int>? = null
+    /** The main things, each with what came of it. This is what most calls are opened for, so it stands above everything that was only picked out. */
+    private fun topics(out: ArrayList<Cell>, n: CallNotes, x: Read) {
+        val l = n.topics.ifEmpty { n.chapters.filter { it.points.isNotEmpty() }.map { com.jubayed.baithak.core.Topic(it.title, "", it.points, it.toMs - it.fromMs) } }; if (l.isEmpty()) return
+        val wide = l.all { it.result.isEmpty() } || l.size <= 3; val on = open ?: if (wide) l.indices.toSet() else emptySet(); val any = on.size == l.size
+        out += Cell("topics", "h-topics", listOf(l.size, x.stage != null, any), make = { v -> v.line(0, 0, 12, 0) { gravity = Gravity.BOTTOM; if (large) orientation = LinearLayout.VERTICAL; if (large) put(Head(v), FILL) else put(Head(v), 0, FIT, 1f); put(v.words("", Type.LABEL, look.soft).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = dp(44); pad(12, 0); press(null, 14, give = .04f) }, l = if (large) 12 else 0) } }) { v -> v as LinearLayout; (v.getChildAt(0) as Head).show(s(if (x.stage != null) R.string.call_main_sofar else R.string.call_main), l.size); (v.getChildAt(1) as TextView).apply { say(s(if (any) R.string.topics_shut else R.string.topics_open)); tap("Button") { open = if (any) emptySet() else l.indices.toSet(); draw() } } }
+        for ((k, t) in l.withIndex()) out += Cell("topic", "t$k", listOf(t, k in on, k), make = { TopicCard(it) }) { v -> (v as TopicCard).show(k + 1, t, k in on, { open = if (k in on) on - k else on + k; draw() }) { hear(it) } }
+    }
     private fun tasks(out: ArrayList<Cell>, jobs: List<Job>, kind: String, today: LocalDate, old: Boolean, who: Boolean = old) = jobs.forEach { j -> val v = if (old) Tell.hue(j) else hue(voice(j.task)); out += Cell("job", kind to j.id, listOf(j, today, v, who), make = { TaskRow(it) }) { w -> (w as TaskRow).apply { show(j, today, v, who = who && !Tell.mine(j.task)); ticked = { a, on -> tickTask(act, a, on) }; val sheet = { a: Job -> taskSheet(act, a, if (old || a.task.from.isEmpty()) null else ({ hear(a.task.from) })) }; open = { sheet(it) }; held = { sheet(it) } } } }
     /** One line of the notes: whoever said it in front, and when at the end. */
-    private fun note(l: Line, id: String, x: Read): Cell { val v = by(l); val name = if (v >= 0 && only == -1) Tell.short(act, x.call, v) else null; val day = l.on?.let { Tell.up(Tell.day(act, it, null)) }; val at = at(l); return Cell("note", id, listOf(l, name, day, at, hue(v)), make = { NoteRow(it) }) { w -> (w as NoteRow).show(l.text, name, day ?: "", at, hue(v)); w.tap { hear(l) } } }
+    /** What the rules picked stands in the words of whoever said it. What the model wrote is nobody's sentence, so no name stands in front of it. */
+    private fun note(l: Line, id: String, x: Read): Cell { val v = by(l); val name = if (v >= 0 && only == -1 && x.notes?.told != true) Tell.short(act, x.call, v) else null; val day = l.on?.let { Tell.up(Tell.day(act, it, null)) }; val at = at(l); return Cell("note", id, listOf(l, name, day, at, hue(v)), make = { NoteRow(it) }) { w -> (w as NoteRow).show(l.text, name, day ?: "", at, hue(v)); w.tap { hear(l) } } }
     private fun personHead(out: ArrayList<Cell>, x: Read) {
         val name = label(only) ?: return; val known = only in x.call.people && only !in x.call.guessed || x.call.voices <= 1 && x.call.name != null; val ms = x.rows.filter { it.voice == only }.sumOf { it.to - it.from }
         out += Cell("ph", "ph", listOf(name, only, known, ms, x.others, only in x.call.guessed), make = { v -> v.column(24, 22, 24, 4) { put(v.line { put(Face(v, 56), r = 16); put(v.column { put(v.words("", Type.TITLE), FILL); put(v.words("", Type.SMALL, look.soft), FILL, t = 2) }, 0, FIT, 1f); put(v.icon(R.drawable.ic_close, R.string.back, look.soft) { person(-1) }) }, FILL); put(Wrap(v).apply { addView(v.button("", Kind.SOFT) {}); addView(v.button("", Kind.SOFT) {}) }, FILL, t = 14) } }) { v -> v as LinearLayout
@@ -330,6 +347,20 @@ class Crown(c: Context, names: List<String>, turn: (Int) -> Unit) : LinearLayout
 class LeadRow(c: Context) : TextView(c) {
     init { type(Type.LEAD); setTextColor(c.look.ink); press() }
     fun show(s: String, who: String?, first: Boolean) { pad(24, if (first) 24 else 6, 24, 6); text = named(context, who, s) }
+}
+/** One main topic: its name, what came of it, and once it is opened the points, each of which leads to where it was said. */
+class TopicCard(c: Context) : FrameLayout(c) {
+    private val look = c.look; private lateinit var number: TextView; private lateinit var title: TextView; private lateinit var time: TextView; private lateinit var result: TextView; private lateinit var turn: ImageView; private lateinit var points: LinearLayout
+    private val card: LinearLayout = c.column(18, 16, 14, 16) { background = round(look.card, px(24))
+        put(c.line { gravity = Gravity.TOP; number = put(c.words("", Type.NAME, look.soft).apply { minWidth = dp(22) }, r = 6); title = put(c.words("", Type.NAME).heading(), 0, FIT, 1f, r = 8); time = put(c.words("", Type.TINY, look.soft, 1), t = 2, r = 4); turn = put(c.picture(R.drawable.ic_down, look.soft), 20, 20, t = 2) }, FILL)
+        result = put(c.words("", Type.BODY), FILL, l = 28, r = 10, t = 6); points = put(c.column { }, FILL, l = 18, t = 4) }
+    init { pad(12, 5, 12, 5); lay(card, FILL, FIT) }
+    fun show(n: Int, t: com.jubayed.baithak.core.Topic, open: Boolean, flip: () -> Unit, hear: (Line) -> Unit) {
+        number.say("$n"); title.say(t.title); time.here = t.ms >= 60_000; time.say(Said.long(t.ms)); result.here = t.result.isNotEmpty(); result.say(t.result); turn.rotation = if (open) 180f else 0f
+        points.here = open; points.removeAllViews(); val bare = t.result.isEmpty()
+        if (open) for (l in t.points) points.put(context.line { gravity = Gravity.TOP; pad(10, 7, 10, 7); press(null, 12, give = .01f); put(View(context).apply { background = round(look.soft, px(3)) }, 5, 5, t = 9, r = 12); put(context.words(l.text, if (bare) Type.BODY else Type.SMALL, if (bare) look.ink else look.ink.at(.82f)), 0, FIT, 1f); tap("Button") { hear(l) } }, FILL)
+        card.press(round(look.card, px(24)), 24, give = .012f); card.tap("Button") { flip() }; card.contentDescription = listOf("$n", t.title, t.result).filter { it.isNotEmpty() }.joinToString(". ")
+    }
 }
 /** "Leo: the tests are green", with the name in heavier letters. */
 fun named(c: Context, who: String?, s: CharSequence): CharSequence { if (who == null) return s; val t = android.text.SpannableStringBuilder("$who: ").append(s); t.setSpan(Bold(c), 0, who.length + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE); return t }

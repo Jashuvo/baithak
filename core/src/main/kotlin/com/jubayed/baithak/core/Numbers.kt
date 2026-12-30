@@ -37,7 +37,7 @@ object Numbers {
     )
 
     /** A word that counts: what follows a small number and makes it worth writing as a figure. */
-    private val COUNTED = Regex("^(dollars?|taka|euros?|pounds?|rupees?|percent|per\\s?cent|hours?|minutes?|mins?|seconds?|days?|weeks?|months?|years?|people|users?|servers?|customers?|am|pm|a\\.m\\.?|p\\.m\\.?|o'?clock|gb|mb|tb|টাকা|শতাংশ|ঘণ্টা|ঘন্টা|মিনিট|দিন|সপ্তাহ|মাস|বছর|জন)\\b?", RegexOption.IGNORE_CASE)
+    private val COUNTED = Regex("^(dollars?|taka|euros?|pounds?|rupees?|percent|per\\s?cent|hours?|minutes?|mins?|seconds?|days?|weeks?|months?|years?|people|users?|servers?|customers?|am|pm|a\\.m\\.?|p\\.m\\.?|o'?clock|gb|mb|tb|টাকা|শতাংশ|ঘণ্টা|ঘন্টা|মিনিট|দিন|সপ্তাহ|মাস|বছর|জন)", RegexOption.IGNORE_CASE)
 
     data class Found(val value: Long, val words: Int, val single: Boolean)
 

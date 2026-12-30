@@ -78,6 +78,9 @@ data class Task(
 /** A part of the call about one thing. */
 data class Chapter(val title: String, val fromMs: Long, val toMs: Long, val points: List<Line>, val first: Int, val last: Int)
 
+/** One of the main things the call was about: [result] says what came of it, [points] what was said on it, and [ms] how long they were at it, wherever in the call that was. */
+data class Topic(val title: String, val result: String, val points: List<Line>, val ms: Long = 0)
+
 /** What one person brought to the call: how long they talked, and the weightiest things they said. */
 data class Person(val voice: Int, val ms: Long, val points: List<Line>)
 
@@ -96,6 +99,8 @@ data class CallNotes(
     val people: List<Person> = emptyList(),
     /** The talk point by point, as a language model tells it. Empty when the rules wrote the notes. */
     val points: List<Line> = emptyList(),
+    /** The main subjects, each put together from wherever it came up. Empty in notes from before version 3.1; then the chapters stand in for them. */
+    val topics: List<Topic> = emptyList(),
 ) {
     /** Whether a language model wrote them, in its own words, and not the rules in the words that were said. */
     val told get() = by != "rules"

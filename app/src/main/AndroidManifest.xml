@@ -106,6 +106,7 @@
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/loudspeaker" />
         </service>
 
+        <service android:name=".work.WorkJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".setup.ReviveJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".work.Morning" android:exported="false" />
         <!-- Hands a PDF of one call's notes to the app it is sent to. -->

@@ -194,7 +194,13 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "baithak.d
     fun jots(call: Long): String = list("SELECT jots FROM call WHERE id=?", call) { it.getString(0) ?: "" }.firstOrNull() ?: ""
     fun jots(call: Long, text: String) = set("call", call, "jots" to text)
 
+    /** How many calls have work waiting that can be done. */
+    fun waiting(): Int = list("SELECT COUNT(*) FROM call WHERE hidden=0 AND stage IN ('WORDS','NOTES') AND IFNULL(trouble, '') NOT IN ('model','words')") { it.getInt(0) }.first()
+
     // The notes
+
+    /** What there is of the notes while the rest is still being written. The call stays unfinished. */
+    fun sofar(call: Long, n: CallNotes) = set("call", call, "notes" to Saved.write(n))
 
     /** Puts new notes in place. What the owner ticked, wrote, changed or took away stays as they left it, and does not come back in other words. */
     fun notes(call: Long, n: CallNotes) {

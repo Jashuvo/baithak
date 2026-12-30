@@ -39,14 +39,16 @@ class LlamaServer(
     @Synchronized private fun running(): Process {
         process?.let { if (it.isAlive) return it }
         // What the model remembers of the call takes half the room when it is packed. A model of an odd shape refuses that, and runs without.
-        return try { start(PACKED + thin(model.name)) } catch (e: Refused) { log("again, without packing"); start(emptyList()) }
+        // Gemma's small models remember so little that packing saves 23 MB, and reading takes half as long again.
+        return try { start((if (small) listOf("-fa", "on") else PACKED) + thin()) } catch (e: Refused) { log("again, without packing"); start(emptyList()) }
     }
     /**
      * How the file is brought into memory. Read past the system's own store of files it takes only what the model
      * weighs, and not that twice. Gemma's small models carry large tables of which each word needs one row: those
      * stay on the storage, and the file is looked at in place.
      */
-    private fun thin(name: String) = if (Regex("gemma-?(4|3n)-?e\\d", RegexOption.IGNORE_CASE).containsMatchIn(name)) listOf("-lzm", "on") else listOf("-lm", "dio")
+    private fun thin() = if (small) listOf("-lzm", "on") else listOf("-lm", "dio")
+    private val small = Regex("gemma-?(4|3n)-?e\\d", RegexOption.IGNORE_CASE).containsMatchIn(model.name)
     private class Refused(m: String) : IOException(m)
 
     private fun start(more: List<String>): Process {

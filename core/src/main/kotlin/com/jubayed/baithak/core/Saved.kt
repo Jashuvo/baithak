@@ -12,6 +12,7 @@ object Saved {
         "facts" to n.facts.map(::line), "risks" to n.risks.map(::line),
         "chapters" to n.chapters.map { mapOf("title" to it.title, "from" to it.fromMs, "to" to it.toMs, "first" to it.first, "last" to it.last, "points" to it.points.map(::line)) },
         "people" to n.people.map { mapOf("voice" to it.voice, "ms" to it.ms, "points" to it.points.map(::line)) }, "points" to n.points.map(::line),
+        "topics" to n.topics.map { mapOf("title" to it.title, "result" to it.result, "ms" to it.ms, "points" to it.points.map(::line)) },
     ))
 
     private fun line(l: Line): Map<String, Any?> = buildMap { put("t", l.text); put("f", l.from); l.on?.let { put("on", day(it)) } }
@@ -24,7 +25,8 @@ object Saved {
         fun lines(v: Any?) = (v as List<*>).map { it as Map<*, *> }.map { Line(it["t"] as String, (it["f"] as List<*>).map(::int), day(it["on"] as String?)) }
         return CallNotes(m["title"] as String, lines(m["overview"]), tasks, lines(m["decisions"]), lines(m["questions"]), lines(m["facts"]), lines(m["risks"]),
             (m["chapters"] as List<*>).map { it as Map<*, *> }.map { Chapter(it["title"] as String, (it["from"] as Number).toLong(), (it["to"] as Number).toLong(), lines(it["points"]), int(it["first"]), int(it["last"])) }, m["by"] as String,
-            (m["people"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Person(int(it["voice"]), (it["ms"] as Number).toLong(), lines(it["points"])) }, (m["points"] as? List<*>)?.let(::lines).orEmpty())
+            (m["people"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Person(int(it["voice"]), (it["ms"] as Number).toLong(), lines(it["points"])) }, (m["points"] as? List<*>)?.let(::lines).orEmpty(),
+            (m["topics"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Topic(it["title"] as String, it["result"] as? String ?: "", lines(it["points"]), (it["ms"] as? Number)?.toLong() ?: 0) })
     }
 }
 
@@ -36,11 +38,14 @@ object Share {
         append("*").append(n.title).append("*\n").append(Said.day(info.began.toLocalDate(), null)).append(if (info.name != null) ", call with ${info.name}" else "").append("\n")
         fun part(title: String, rows: List<String>) { if (rows.isNotEmpty()) { append("\n*").append(title).append("*\n"); rows.forEach { append("- ").append(it).append("\n") } } }
         part("In short", n.overview.map { l -> (by[l.from.firstOrNull()]?.let { v -> (if (v == 0) "Me" else info.name(v)) + ": " } ?: "") + mine(l.text) })
-        part("Point by point", n.points.map { mine(it.text) })
+        // The main topics come first and whole: what each was about, and what came of it.
+        if (n.topics.isNotEmpty()) { append("\n*Main topics*\n"); n.topics.forEachIndexed { i, t -> append(i + 1).append(". *").append(t.title).append("*\n"); if (t.result.isNotEmpty()) append(mine(t.result)).append("\n"); t.points.forEach { append("- ").append(mine(it.text)).append("\n") } } }
+        else part("Point by point", n.points.map { mine(it.text) })
+        part("Decided", n.decisions.map { mine(it.text) })
         part("To do", n.tasks.filter { !it.done }.map { t -> owner(t, info) + mine(t.text).trimEnd('.') + (t.due?.let { " (${Said.day(it.date, info.began.toLocalDate())}${it.time?.let { x -> ", ${Said.time(x)}" } ?: ""})" } ?: "") })
+        part("Still open", n.questions.map { mine(it.text) }); part("Worth keeping", n.facts.map { mine(it.text) })
         // Who said what says nothing new when the summary is all there is.
         if (n.people.size > 1 && n.people.any { it.points.isNotEmpty() }) { append("\n*Who said what*\n"); n.people.filter { it.points.isNotEmpty() }.forEach { p -> append("_").append(if (p.voice == 0) "Me" else info.name(p.voice)).append("_\n"); p.points.forEach { append("- ").append(mine(it.text)).append("\n") } } }
-        part("Decided", n.decisions.map { mine(it.text) }); part("Still open", n.questions.map { mine(it.text) }); part("Worth keeping", n.facts.map { mine(it.text) })
         if (whole.isNotEmpty()) { append("\n*Everything said*\n"); whole.forEach { append(if (info.flat) "" else if (it.voice == 0) "Me: " else "${info.name(it.voice)}: ").append(it.text).append("\n") } }
     }.trimEnd()
 

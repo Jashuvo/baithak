@@ -53,10 +53,13 @@ object Paper {
         fun who(v: Int) = if (v < 0) null else if (v == 0) c.getString(R.string.paper_me) else call.info.name(v)
 
         text(n.title, pen(24f, 700, ink)); text(listOfNotNull(call.name, Said.day(call.day, null) + " " + call.day.year, Tell.time(c, call.info.began.toLocalTime()), Said.long(call.ms)).joinToString("  ·  "), small, gap = 5f); y += 8f
-        n.overview.forEach { line(it.text, by(it), if (call.info.many) who(by(it)) else null) }
+        n.overview.forEach { line(it.text, by(it), if (call.info.many && !n.told) who(by(it)) else null) }
+        if (n.topics.isNotEmpty()) { part(R.string.call_main); n.topics.forEachIndexed { i, t -> text("${i + 1}.  ${t.title}", pen(11.5f, 660, ink), gap = 8f); if (t.result.isNotEmpty()) text(t.result, pen(11f, 560, ink), 18f, 3f); t.points.forEach { line(it.text, by(it)) } } }
+        fun list(id: Int, l: List<com.jubayed.baithak.core.Line>) { if (l.isNotEmpty()) { part(id); l.forEach { line(it.text, by(it), who(by(it))) } } }
+        list(R.string.call_decided, n.decisions)
         jobs.filter { !it.task.done }.takeIf { it.isNotEmpty() }?.let { l -> part(R.string.call_tasks); l.forEach { j -> text(Share.owner(j.task, call.info) + j.task.text.trimEnd('.') + (j.task.due?.let { "  (" + Said.day(it.date, null) + ")" } ?: ""), body, 18f, 6f) { cv, at -> stitch.color = ink; stitch.style = Paint.Style.STROKE; stitch.strokeWidth = 1.1f; cv.drawRoundRect(SIDE, at + 1.5f, SIDE + 10, at + 11.5f, 2.5f, 2.5f, stitch); stitch.style = Paint.Style.FILL; stitch.strokeWidth = 2.6f } } }
+        list(R.string.call_open, n.questions); list(R.string.call_facts, n.facts)
         if (n.people.size > 1 && n.people.any { it.points.isNotEmpty() }) { part(R.string.call_who); n.people.filter { it.points.isNotEmpty() }.forEach { p -> text(who(p.voice) ?: "", pen(11.5f, 660, if (p.voice == 0) ink else day.name(hue(p.voice))), gap = 7f); p.points.forEach { line(it.text, p.voice) } } }
-        for ((id, l) in listOf(R.string.call_decided to n.decisions, R.string.call_open to n.questions, R.string.call_facts to n.facts)) if (l.isNotEmpty()) { part(id); l.forEach { line(it.text, by(it), who(by(it))) } }
         foot()
         val f = place(c, n.title, call, "pdf")
         f.outputStream().use(on::write); return f

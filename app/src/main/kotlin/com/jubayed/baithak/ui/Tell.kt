@@ -34,13 +34,16 @@ object Tell {
     fun ago(c: Context, call: Call, today: LocalDate): String { val d = call.day; val n = java.time.temporal.ChronoUnit.DAYS.between(d, today); return when { n <= 0L -> time(c, call.info.began.toLocalTime()); n == 1L -> up(Said.day(d, today)); n < 7 -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT_STANDALONE, java.util.Locale.getDefault()); else -> d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + " " + d.dayOfMonth } }
     /** How far the work on a call is, or null when nobody is at it just now. */
     fun share(c: Context, call: Call): Float? = (c.applicationContext as com.jubayed.baithak.App).bench.doing?.takeIf { it.call == call.id }?.share
+    /** "Writing the notes, 34% · about 9 min left". Below two minutes nobody needs to know. */
+    private fun left(c: Context, s: String, d: Bench.Doing) = d.left?.takeIf { it > 1 }?.let { c.getString(R.string.stage_left, s, Said.long(it * 60_000L)) } ?: s
     /** What a call still waits for, or null when its notes are done. */
     fun stage(c: Context, call: Call, b: Bench): String? { val d = b.doing?.takeIf { it.call == call.id }; return when {
         call.trouble == Bench.NO_MODEL -> c.getString(R.string.stage_model)
+        call.trouble == Bench.NO_WORDS -> c.getString(R.string.stage_stuck)
         call.stage == Stage.LIVE && call.id == Live.call -> c.getString(R.string.stage_live)
         call.stage == Stage.LIVE -> c.getString(R.string.stage_reading)
-        call.stage == Stage.WORDS -> d?.let { c.getString(R.string.stage_words_at, (it.share * 100).toInt()) } ?: c.getString(R.string.stage_words)
-        call.stage == Stage.NOTES -> d?.takeIf { it.what == Bench.What.VOICES }?.let { c.getString(R.string.stage_voices, (it.share * 100).toInt()) } ?: d?.takeIf { b.fuller }?.let { c.getString(R.string.fuller_doing, (it.share * 100).toInt()) } ?: c.getString(R.string.stage_notes)
+        call.stage == Stage.WORDS -> d?.let { left(c, c.getString(R.string.stage_words_at, (it.share * 100).toInt()), it) } ?: c.getString(R.string.stage_words)
+        call.stage == Stage.NOTES -> if (d == null) c.getString(R.string.stage_notes_wait) else if (d.what == Bench.What.VOICES) left(c, c.getString(R.string.stage_voices, (d.share * 100).toInt()), d) else if (b.fuller) left(c, c.getString(R.string.stage_notes_at, (d.share * 100).toInt()), d) else c.getString(R.string.stage_notes)
         call.stage == Stage.EMPTY -> c.getString(R.string.stage_empty)
         else -> null
     } }

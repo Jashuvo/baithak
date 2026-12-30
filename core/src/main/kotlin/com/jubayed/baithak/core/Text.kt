@@ -27,7 +27,7 @@ object Text {
         return out
     }
 
-    private val FILLER = Regex("(?<![\\p{L}\\p{M}'])(um+|uh+|erm+|hmm+|mm+|uh-huh|mhm|er|ah+)(?![\\p{L}\\p{M}'])[,.]?\\s*", RegexOption.IGNORE_CASE)
+    private val FILLER = Regex("(?<![\\p{L}\\p{M}'])(um+|uh+|eh+|erm+|hmm+|mm+|uh-huh|mhm|er|ah+)(?![\\p{L}\\p{M}'])[,.]?\\s*", RegexOption.IGNORE_CASE)
     private val YOU_KNOW = Regex(",\\s*(?:you know|i mean|like)\\s*,(?=\\s)|(?<=^|[.?!]\\s)(?:you know|i mean),|,\\s*you know(?=[.?!])", RegexOption.IGNORE_CASE)
     /** "In, in terms of a, significantly lower": commas where the speaker only took a breath, after words that no comma follows in writing. */
     private val BREATH = Regex("\\b(a|an|the|to|of|in|on|at|by|for|from|with|into|about|our|your|their|my|its|his|her|very|which|than|as|or|and|have|has|had|more|some|any|each|every),\\s+(?=[\\p{Ll}\\d$]{2,})(?!\\1\\b)(?!(?:and|or|but|so|then|which|who|because|if|when|we|you|they|he|she|it|that|this|there|right|okay|please|sir|bro)\\b)")

@@ -144,15 +144,37 @@ class ScreensTest {
             fun fetch(v: com.jubayed.baithak.data.Models.Fetch?) { com.jubayed.baithak.data.Models::class.java.getDeclaredField("fetch").apply { isAccessible = true }.set(app.bench.models, v); App.changed() }
             a.go(CallPage(a, c.id)); settle(); val f = flow(); f.jump(5, (150 * d).toInt()); shoot("$tone-27-call-facts"); f.jump(f.cells.size - 1, (400 * d).toInt()); shoot("$tone-28-call-end"); a.back(); settle()
             fetch(com.jubayed.baithak.data.Models.Fetch.Going(.42f, false, true)); shoot("$tone-29-home-fetch"); fetch(null)
-            a.go(SettingsPage(a)); settle(); flow().let { it.jump(it.index("brain"), (300 * d).toInt()) }; settle(); press(words("Fuller summaries")); shoot("$tone-30-fuller-sheet"); a.back(); settle(); a.back(); settle()
+            a.go(SettingsPage(a)); settle(); flow().let { it.jump(it.index("brain"), (300 * d).toInt()) }; settle(); press(words(app.getString(R.string.set_brain))); shoot("$tone-30-fuller-sheet"); a.back(); settle(); a.back(); settle()
             val n = app.store.notes(c.id)!!; fun line(t: String, vararg i: Int) = com.jubayed.baithak.core.Line(t, i.toList())
             app.store.notes(c.id, n.copy(by = "test", overview = listOf(line("The release is ready except for the database migration, which takes 40 minutes and does not fit the production window in one go.", 3), line("You and Leo agreed to split it into two steps and to test the rollback on Thursday at three.", 6), line("Four servers are enough for now; the number is looked at again in March.", 9)), points = listOf(line("All tests are green on staging.", 3), line("Three customers complained about a slow login page.", 12), line("The certificate runs out on January 5.", 15), line("Demo data is needed for the client visit on Monday.", 18), line("The invoice waits for an approval email.", 20), line("Images on the login page are too large.", 21)))); a.go(CallPage(a, c.id)); settle(); shoot("$tone-31-call-told"); flow().jump(1, (100 * d).toInt()); shoot("$tone-32-call-points"); a.back(); settle(); old.deleteRecursively()
+        }
+        on("topics") {
+            // A long meeting: while it is being sorted, when it is done, and when it went wrong.
+            val l = meeting("team-call.tsv", "Product team", day().plusMinutes(20), group = true); app.store.length(l.id, 5_880_000)
+            val n = app.store.notes(l.id)!!
+            fun line(t: String, vararg i: Int) = com.jubayed.baithak.core.Line(t, i.toList())
+            fun topic(t: String, r: String, min: Int, vararg p: String) = com.jubayed.baithak.core.Topic(t, r, p.mapIndexed { i, x -> line(x, 3 + i * 4) }, min * 60_000L)
+            val topics = listOf(topic("Launch date of the new app", "The launch moves to January 19, so that the payment flow can be tested with real cards first.", 24, "The store review took nine days last time, and nobody expects it to be quicker now.", "Marketing can move its campaign by one week without paying again.", "Priya wants two weeks between the last fix and the launch."),
+                topic("Payment flow", "Farhan fixes the double charge by Friday; the rest waits until after the launch.", 31, "Eleven customers were charged twice in the test with real cards.", "The bank sends its answer twice when the network is slow."), topic("Support after the launch", "Still open: nobody has said who answers on the first weekend.", 12, "Last time 140 tickets came in on the first two days.", "Leo can take Saturday, but not Sunday."), topic("Budget for ads", "The team stays at $6,000 until the first week's figures are in.", 9, "Priya asked for $10,000.", "Half of last year's ads brought nobody who stayed."))
+            fun doing(v: Bench.Doing?) { Bench::class.java.getDeclaredField("doing").apply { isAccessible = true }.set(app.bench, v); Bench::class.java.getDeclaredField("fuller").apply { isAccessible = true }.set(app.bench, v != null); App.changed() }
+            app.store.stage(l.id, Stage.NOTES)
+            app.store.sofar(l.id, n.copy(title = "", overview = emptyList(), decisions = emptyList(), questions = emptyList(), facts = emptyList(), people = emptyList(), points = emptyList(), by = "test", topics = topics.take(2))); app.store.writableDatabase.execSQL("UPDATE call SET title=NULL, short=NULL WHERE id=${l.id}"); doing(Bench.Doing(l.id, Bench.What.NOTES, .42f, 9)); shoot("$tone-50-home-sorting"); a.go(CallPage(a, l.id)); shoot("$tone-51-call-sorting"); a.back(); settle(); doing(null)
+            app.store.notes(l.id, n.copy(title = "Launch plan for the new app", overview = listOf(line("The launch moves to January 19, because customers were charged twice in the last test.", 3), line("Farhan fixes the double charge by Friday, and Priya tells the store and marketing about the new date.", 6), line("Who answers customers on the first weekend is still open.", 9)), points = emptyList(), facts = emptyList(), by = "test", topics = topics)); app.store.stage(l.id, Stage.READY); a.go(CallPage(a, l.id)); shoot("$tone-52-call-topics"); flow().jump(flow().index("h-topics"), 0); shoot("$tone-53-topics"); press(words("Payment flow")); shoot("$tone-54-topic-open"); val f = flow(); f.jump(f.index("t3"), 0); shoot("$tone-55-after-topics")
+            com.jubayed.baithak.ui.Paper.make(app, app.store.call(l.id)!!, app.store.notes(l.id)!!, app.store.tasks(l.id), app.store.rows(l.id), Sheets("$tone-56-paper")); a.back(); settle()
+            app.store.stage(l.id, Stage.READY, Bench.FAILED); a.go(CallPage(a, l.id)); shoot("$tone-57-call-failed"); a.back(); settle(); a.go(PacePage(a)); app.pace.trouble(IllegalStateException("x")); settle(); a.back(); settle(); a.go(PacePage(a)); settle(); flow().let { it.jump(it.cells.size - 1, 0) }; shoot("$tone-58-trouble"); a.back(); settle(); app.store.forget(l.id)
         }
         on("live") {
             val live = meeting("release-call.tsv", "Nadia Rahman", LocalDateTime.now().minusMinutes(12), Stage.LIVE); Live.call = live.id; Live.ear = "x"; Live.ms = 754_000; repeat(200) { val t = it / 17 % 3; Live.level(if (t == 0) .3f + .5f * wobble(it) else 0f, if (t != 0) .3f + .6f * wobble(it * 3) else 0f) }
             for (f in SpeechModel.BEST.pack.files) File(app.filesDir, "models/" + SpeechModel.BEST.pack.id + "/" + f).apply { parentFile.mkdirs(); writeText("x") }; App.changed()
             shoot("$tone-18-home-live"); a.go(LivePage(a)); shoot("$tone-19-live"); Live.call = null; settle()
         }
+    }
+
+    /** The sheets of a PDF as pictures. */
+    private inner class Sheets(val name: String) : com.jubayed.baithak.ui.Paper.Press {
+        private val all = ArrayList<Bitmap>()
+        override fun page(number: Int): Canvas { val b = Bitmap.createBitmap(com.jubayed.baithak.ui.Paper.W * 2, com.jubayed.baithak.ui.Paper.H * 2, Bitmap.Config.ARGB_8888); b.eraseColor(-1); all += b; return Canvas(b).apply { scale(2f, 2f) } }
+        override fun write(to: java.io.OutputStream) = all.forEachIndexed { i, b -> File(System.getProperty("shots")!!, "$name-${i + 1}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
 
     private fun prefs(h: String, v: Any?) = com.jubayed.baithak.setup.Helper::class.java.getDeclaredField(h).apply { isAccessible = true }.set(app.helper, v)

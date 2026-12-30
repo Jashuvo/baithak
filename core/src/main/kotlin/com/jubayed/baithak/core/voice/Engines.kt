@@ -26,8 +26,10 @@ object VoiceModels {
     fun print(root: File, threads: Int): VoicePrint = SherpaPrint(File(root, "${pack.id}/$PRINT"), threads)
 
     /** Who talks when in a recording of [length] samples, voices numbered from 0; null when [step] stopped it. [spoken] is where words were heard, in ms. A voice heard for less than [least] ms in all counts as a slip and goes to the nearest other. */
-    fun sort(root: File, threads: Int, length: Long, spoken: List<Pair<Long, Long>>, least: Long, read: (Long, Long) -> FloatArray, most: Int = Int.MAX_VALUE, step: (Float) -> Boolean = { true }): List<Turn>? {
-        val turns = talk(root, threads).use { Talkers(it).turns(length, read) { p -> step(p * .7f) } } ?: return null
+    fun sort(root: File, threads: Int, length: Long, spoken: List<Pair<Long, Long>>, least: Long, read: (Long, Long) -> FloatArray, most: Int = Int.MAX_VALUE, kept: File? = null, step: (Float) -> Boolean = { true }): List<Turn>? {
+        // The longer half of the work is written down, so that it is not done twice when the phone stops the app in between.
+        val had = kept?.takeIf { it.exists() }?.let { f -> runCatching { f.readLines().filter(String::isNotEmpty).map { l -> val (a, b, v) = l.split(' '); Turn(a.toLong(), b.toLong(), v.toInt()) } }.getOrNull() }
+        val turns = had ?: talk(root, threads).use { Talkers(it).turns(length, read) { p -> step(p * .7f) } }?.also { l -> kept?.let { f -> f.parentFile?.mkdirs(); val part = File(f.path + ".part"); part.writeText(l.joinToString("\n") { t -> "${t.from} ${t.to} ${t.voice}" }); part.renameTo(f) } } ?: return null
         return print(root, threads).use { Voices.sort(turns, spoken, it, least, read, most) { p -> step(.7f + p * .3f) } }
     }
 }

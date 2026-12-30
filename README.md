@@ -2,9 +2,9 @@
 
 Notes of your calls, made on your phone and kept there.
 
-Baithak is an Android app that listens to a call you are in, from WhatsApp, Telegram, Messenger or any other calling app, writes down who said what, and turns it into a summary, to-dos with their days, decisions and open questions. The words, the voices and the summary are all worked out on the phone. There is no account, no server and no tracking. বৈঠক (*boithok*) is Bangla for sitting together to talk.
+Baithak is an Android app that listens to a call you are in, from WhatsApp, Telegram, Messenger or any other calling app, writes down what is said, and turns it into notes: the main topics with what came of each, decisions, to-dos with their days, open questions, and who said what. The words, the voices and the notes are all worked out on the phone. There is no account, no server and no tracking. বৈঠক (*boithok*) is Bangla for sitting together to talk.
 
-![The list of calls, what one came to, who promised what, and every word](docs/pictures/1-calls-and-notes.png)
+![A long call being sorted, its main topics, what came of each, and every word](docs/pictures/1-calls-and-notes.png)
 
 ![A running call, a group call, saying who is in it, and a rule for each app](docs/pictures/2-running-and-group-calls.png)
 
@@ -17,7 +17,7 @@ All people, calls and figures in the pictures are made up.
 - **Ask the others first.** Baithak records the call and tells nobody. In many places the law wants everyone's consent to a recording, and it is fair everywhere. Asking is up to you.
 - **It needs Wireless debugging.** Android lets no ordinary app hear the other side of a call. Baithak starts a small helper with the rights of Android's debugging shell, through *Wireless debugging* in the developer options, which you turn on yourself. That is a powerful switch: whatever you pair with it can do a lot on your phone. Pair only what you know, on a Wi-Fi you trust. If USB debugging is on too, you can turn Wireless debugging off again once the helper runs. During the set-up Baithak also gives itself the right to change Android's secure settings, and uses it for one thing: to switch Wireless debugging on for a moment after a restart, start the helper, and switch it off. Uninstalling Baithak takes that right away. Some banking apps refuse to open while developer options are on.
 - **It stands on its own.** Baithak has no tie to WhatsApp, Telegram, Messenger or any other app it works beside. It doesn't change them, read their messages or get round an app that marks its sound as not to be recorded; it then hears only your side and says so. Using it may still be against the terms of an app you call with.
-- **It is young.** Every part is tested on a computer, with recorded calls and with the finished app file. How well a given phone hands over the sound of a call can only be seen on that phone, and version 3.0 has no confirmed real call yet. Speech in Bangla is hardly tested. Don't rely on it for anything that matters without checking the recording.
+- **It is young.** Every part is tested on a computer, with recorded calls and with the finished app file. How well a given phone hands over the sound of a call can only be seen on that phone, and there it has only been tried on one so far. Versions before 3.1 recorded and wrote down a call on a phone but never finished its notes. Speech in Bangla is hardly tested. Don't rely on it for anything that matters without checking the recording.
 
 ## What it needs
 
@@ -26,14 +26,15 @@ All people, calls and figures in the pictures are made up.
 | Both sides of a call | Android 14 or newer, Wi-Fi for the first set-up |
 | A call on loudspeaker, or a recording you share to it | Android 12 or newer |
 | Processor | 64-bit ARM, which nearly every phone has |
-| Space | 25 MB for the app, about 620 MB for English speech with voices, 3.3 GB more for fuller summaries |
-| Memory | about 1 GB free while words are written down; 6 GB in all or more for fuller summaries |
+| Space | 25 MB for the app, about 620 MB for English speech with voices, 3.3 GB more for proper notes by topic |
+| Memory | about 1 GB free while words are written down; 6 GB in all or more for notes by topic |
 
 ## Installing
 
-1. Download `Baithak-3.0.apk` from [Releases](../../releases) on the phone and open it. Android asks whether to allow apps from this source.
+1. Download `Baithak-3.1.apk` from [Releases](../../releases) on the phone and open it. Android asks whether to allow apps from this source.
 2. Open Baithak and tap **Begin**. It walks you through Wireless debugging and the download of a speech model.
-3. Make a call. When it ends, the notes are there a little later.
+3. Take the second download too, the language model: it is what sorts a call into its topics. Without it you get sentences picked from the call.
+4. Make a call. When it ends, the notes are there a little later; a meeting of two hours can take up to half an hour. You can close the app meanwhile, it goes on by itself.
 
 It can't be on Google Play, whose rules forbid recording calls this way.
 
@@ -41,7 +42,7 @@ It can't be on Google Play, whose rules forbid recording calls this way.
 
 - **Words:** 12.6% of words differ from the human transcript on ten real company calls straight from the line, 18.3% when the phone lies on a table on loudspeaker, 33.1% across a room.
 - **Who said it:** 93%, 86% and 81% of words go to the right person on the same calls, with five to seven people talking.
-- **Summaries:** without the big model, sentences are picked from the call by rules. With it, a language model (Gemma 4 E2B) retells the call, and every name, figure and day is held against what was said. On messy meetings it still leaves gaps.
+- **Notes:** with the big model, a language model (Gemma 4 E2B) sorts the call into its main topics, says what came of each, and every name, figure and day is held against what was said. On messy meetings it still leaves gaps. Without it, sentences are picked from the call by rules, which is thin for anything longer than a short call.
 
 Measured on a computer. [Inside Baithak](docs/INSIDE.md) says how, and what was compared.
 

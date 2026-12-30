@@ -37,9 +37,13 @@ Words that differ from the human transcript, first minute of ten real company ca
 
 ## Summaries
 
-The notes are made by rules in `core/Engine.kt`, within a second, from the words and who said them. On a phone with 6 GB of memory or more the app also offers fuller ones: `data/Models.kt` fetches Gemma 4 E2B (Apache 2.0, 3.3 GB, Google's own 4-bit file from its own page) and goes on after a break, and `core/brain` has it retell each call through llama.cpp, in a program of its own. It never works while a call goes on.
+The notes are made by rules in `core/Engine.kt`, within a second, from the words and who said them. On a phone with 6 GB of memory or more the app also offers proper ones, by topic: `data/Models.kt` fetches Gemma 4 E2B (Apache 2.0, 3.3 GB, Google's own 4-bit file from its own page) and goes on after a break, and `core/brain` has it note each call through llama.cpp, in a program of its own. It never works while a call goes on.
 
-`Scribe` asks three times: what was said, by subject; who has to do what; and what it all came to. The whole call is read at once where it fits. What comes back is held against the talk: `Check` drops every figure and name that wasn't said and ties each line to the moment it speaks of, days come from the rules and not from the model, a promise with a day that the model left out is put back, and a to-do that nobody promised or asked for is dropped. If the model gives nothing of use, the rules' notes stay. A to-do that was ticked, changed or removed stays that way when a call is told anew.
+`Scribe` asks what was talked about, by topic, with the points of each and what came of it; who has to do what; and what it all came to. It reads about a quarter of an hour at a time: with twice as much, a model this small passes over whole subjects. "Yeah" and "okay" are left out of what it reads, and one person's sentences in a row are one line.
+
+A two-hour meeting comes back from that in some forty small subjects, which is no summary. `Subjects` puts neighbours together until four to ten are left: people who talk about one thing use the same words, so it goes by the words that are rare in the rest of the call. Then the model names each of these, keeps its weightiest points and says where it ended. Asked to sort the forty itself, it sorted the first ten and forgot the rest. Held against 27 research and company meetings that people had divided into topics (QMSum), it finds which stretches belong together with an F1 of 0.53; cutting the call into equal lengths gives 0.39. What comes back is held against the talk: `Check` drops every figure and name that wasn't said and ties each line to the moment it speaks of, days come from the rules and not from the model, a promise with a day that the model left out is put back, and a to-do that nobody promised or asked for is dropped. If the model gives nothing of use, the rules' notes stay. A to-do that was ticked, changed or removed stays that way when a call is told anew.
+
+**It always ends.** Every answer of the model is kept on the phone (`Kept`) until the notes are done, so a call that was interrupted, by another call or because the phone stopped the app, goes on where it was. `WorkJob` has Android come back for unfinished notes every fifteen minutes, and opening the app does too. The topics found so far can be read while the rest is written. Whatever goes wrong, the call ends with something to read, says so, and the next one gets its turn (`Bench`).
 
 **Why this model.** Five were asked the same way about the same two calls, a tidy one of two people and a messy meeting of four (Qwen3.5 only about the first), on four threads of an ordinary computer:
 
@@ -103,13 +107,17 @@ tools/opens.sh build/here                  # opens that file as Android would, b
 
 After a change in `app/src/main/res`, run `tools/res.sh build/here build/here/framework.apk` again. `keytool -genkeypair -keystore key.jks -alias baithak -keyalg RSA -keysize 3072 -validity 10000` makes a key.
 
-The tests run on the code before it is packed, so they can't see a class that packing left out or renamed. `opens.sh` runs on the packed classes and the finished file. As it stands it opens the file as on a new phone and presses the buttons. Given the folders for it, it also opens it with calls (`KEPT=`), with what an older version left (`BEFORE=`), with a call still to be written (`OVER=`) and with a call heard by a pretend microphone (`MIC=`).
+The tests run on the code before it is packed, so they can't see a class that packing left out or renamed. `opens.sh` runs on the packed classes and the finished file. As it stands it opens the file as on a new phone and presses the buttons. Given the folders for it, it also opens it with calls (`KEPT=`), with what an older version left (`BEFORE=`), with a call still to be written (`OVER=`), with calls that wait for their notes (`LEFT=`) and with a call heard by a pretend microphone (`MIC=`). Once `:core:icuTest` has run, the packed classes run on Android's own text engine here too: that is how version 3.0 was made to hang on a computer as it does on a phone.
 
 Updates must be signed with the same key as the first install. The build repeats itself: from the same source, everything in the packed file but the signature comes out the same, so you can check the published app against this code.
 
 ## Tests
 
-`tools/libs.sh`, then `gradle :core:test -PcoreOnly`: these run without Android. After `tools/setup.sh`, `OUT=$PWD/build/here gradle :here:test -Phere` opens every page (the pictures land in `build/here/shots`) and, with the speech models named in `core/…/speech/Speech.kt`, takes a made call through the whole app. `-Dbaithak.group=call.wav,2,9` takes a real group call through the app, `-Dbaithak.fetch=folder` tries the real download.
+`tools/libs.sh`, then `gradle :core:test -PcoreOnly`: these run without Android.
+
+`gradle :core:icuTest -PcoreOnly` runs them once more on ICU. Android's `java.util.regex` stands on it and refuses some patterns that Java takes: one such pattern, `\b?`, kept every version before 3.1 from finishing any notes on a phone, while all tests passed. It rewrites the classes to call ICU itself (`tools/icu`), and needs Linux, a C compiler and libicu. Run it after any change to a pattern.
+
+After `tools/setup.sh`, `OUT=$PWD/build/here gradle :here:test -Phere` opens every page (the pictures land in `build/here/shots`) and, with the speech models named in `core/…/speech/Speech.kt`, takes a made call through the whole app. `-Dbaithak.group=call.wav,2,9` takes a real group call through the app, `-Dbaithak.fetch=folder` tries the real download.
 
 What is too big for the source goes into a folder `local`, which git leaves alone. A test that misses something there does nothing and passes, so without it the tests say less:
 

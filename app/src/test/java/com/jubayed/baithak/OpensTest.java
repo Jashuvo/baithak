@@ -81,6 +81,9 @@ public class OpensTest {
         start(null); System.out.println(said()); for (int s = 2; s < 5; s++) wander(s, 160);
     }
 
+    /** What the app keeps for its page of figures says what went wrong, and in which line. */
+    private String wrong() throws Exception { StringBuilder b = new StringBuilder(); File[] l = new File(app.getDataDir(), "shared_prefs").listFiles(); if (l != null) for (File f : l) for (String x : Files.readAllLines(f.toPath())) if (x.contains("Exception") || x.contains("Error")) b.append(x.trim()).append('\n'); return b.toString(); }
+
     private void bring(String from) throws Exception { bring(from, List.of()); }
     private void bring(String from, List<String> not) throws Exception {
         java.nio.file.Path a = new File(from).toPath(), b = app.getDataDir().toPath();
@@ -98,9 +101,20 @@ public class OpensTest {
         String over = System.getProperty("baithak.over"); org.junit.Assume.assumeTrue(over != null); bring(over); start(null); System.out.println(said());
         Intent i; int n = 0; while ((i = shadowOf((android.app.Application) app).getNextStartedService()) != null) { @SuppressWarnings("unchecked") Class<? extends android.app.Service> c = (Class<? extends android.app.Service>) Class.forName(i.getComponent().getClassName(), true, app.getClassLoader()); System.out.println("asked for " + c.getName() + " " + i.getAction()); Robolectric.buildService(c, i).create().startCommand(0, ++n); }
         assertTrue("nothing was started", n > 0); long end = System.nanoTime() + 100_000_000_000L; String s;
-        do { calm(300); s = said(); if (System.nanoTime() > end) fail("still: " + s); } while (s.contains("Waiting to be written") || s.contains("Writing") || s.contains("Telling the voices"));
+        do { calm(300); s = said(); if (System.nanoTime() > end) fail("still: " + s + "\n" + wrong()); } while (s.contains("Waiting ") || s.contains("Writing") || s.contains("Making the notes") || s.contains("Telling the voices"));
         draw(); System.out.println(s); View row = named(root(), "Team"); while (row != null && !row.hasOnClickListeners()) row = row.getParent() instanceof View ? (View) row.getParent() : null; assertNotNull("the call is not in the list: " + s, row);
-        row.performClick(); calm(900); draw(); s = said(); System.out.println("the page of the call: " + s); assertTrue("not a page with notes and what was said: " + s, s.contains("Transcript") && s.contains("Notes")); wander(9, 60);
+        row.performClick(); calm(900); draw(); s = said(); System.out.println("the page of the call: " + s); assertTrue("not a page with notes and what was said: " + s + "\n" + wrong(), s.contains("Transcript") && s.contains("Notes") && !s.contains("went wrong") && wrong().isEmpty()); wander(9, 60);
+    }
+
+    /** Calls that wait for their notes, as a version that was stopped left them: opening the app is enough, and every one of them is finished. -Dbaithak.left=folder with databases, and in them only calls that wait */
+    @Test public void whatWaitedIsFinished() throws Exception {
+        String left = System.getProperty("baithak.left"); org.junit.Assume.assumeTrue(left != null); bring(left); start(null); System.out.println(said()); long end = System.nanoTime() + 90_000_000_000L; String s; int n = 0;
+        do {
+            Intent i; while ((i = shadowOf((android.app.Application) app).getNextStartedService()) != null) { @SuppressWarnings("unchecked") Class<? extends android.app.Service> c = (Class<? extends android.app.Service>) Class.forName(i.getComponent().getClassName(), true, app.getClassLoader()); System.out.println("asked for " + c.getName() + " " + i.getAction()); Robolectric.buildService(c, i).create().startCommand(0, ++n); }
+            calm(300); s = said(); if (System.nanoTime() > end) fail("still: " + s + "\n" + wrong());
+        } while (s.contains("the notes") || s.contains("Waiting for its notes") || s.contains("Waiting to be written"));
+        draw(); System.out.println("in the end: " + s); assertTrue("a call has no notes: " + s + "\n" + wrong(), !s.contains("went wrong") && wrong().isEmpty());
+        List<View> calls = new ArrayList<>(); for (String t : new String[] {"Planning group", "Release group"}) { for (int k = 0; k < 6 && named(root(), t) == null; k++) { drag(-.25f); calm(400); } View row = up(named(root(), t)); assertNotNull(t + " is not in the list: " + said(), row); row.performClick(); calm(900); draw(); String p = said(); System.out.println("the page of the call: " + p); assertTrue("not a page with notes: " + p, p.contains("Notes") && p.contains("Transcript") && !p.contains("went wrong") && p.length() > 200); open.get().onBackPressed(); calm(900); }
     }
 
     private View named(View v, String t) { if (!v.isShown()) return null; if (v instanceof android.widget.TextView && ((android.widget.TextView) v).getText().toString().equals(t) || t.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription())) return v; if (v instanceof ViewGroup) for (int i = ((ViewGroup) v).getChildCount() - 1; i >= 0; i--) { View x = named(((ViewGroup) v).getChildAt(i), t); if (x != null) return x; } return null; }
@@ -143,6 +157,11 @@ public class OpensTest {
             } catch (Throwable t) { throw new AssertionError("seed " + seed + ", step " + n + ", after: " + last, t); }
         }
         System.out.println(seen.size() + " different things done: " + String.join(" / ", seen).substring(0, Math.min(1500, String.join(" / ", seen).length())));
+    }
+    /** Draws the page up or down by a part of its height, in its middle. */
+    private void drag(float by) {
+        View v = root(); float x = v.getWidth() * .5f, y = v.getHeight() * .6f; long t = android.os.SystemClock.uptimeMillis();
+        for (int i = 0; i <= 8; i++) { MotionEvent e = MotionEvent.obtain(t, t + i * 12, i == 0 ? MotionEvent.ACTION_DOWN : i == 8 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE, x, y + v.getHeight() * by * i / 8, 0); v.dispatchTouchEvent(e); e.recycle(); }
     }
     private void swipe(Random r) {
         View v = root(); float x = v.getWidth() * (.2f + .6f * r.nextFloat()), y = v.getHeight() * (.3f + .5f * r.nextFloat()), dx = r.nextBoolean() ? 0 : (r.nextFloat() - .5f) * v.getWidth(), dy = dx != 0 ? 0 : (r.nextFloat() - .5f) * v.getHeight(); long t = android.os.SystemClock.uptimeMillis();

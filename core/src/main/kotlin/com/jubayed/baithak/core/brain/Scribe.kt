@@ -10,12 +10,14 @@ import com.jubayed.baithak.core.Owner
 import com.jubayed.baithak.core.Task
 import com.jubayed.baithak.core.Text
 import com.jubayed.baithak.core.Text.capital
+import com.jubayed.baithak.core.Topic
 import com.jubayed.baithak.core.Utterance
 
 /**
  * Notes written by the language model, with the rules' notes ([draft]) as its judge.
  *
- * The whole call is read at once where it fits, and in parts where it does not. Every line that the model writes must
+ * The whole call is read at once where it fits, and in parts where it does not; what the parts brought is then sorted
+ * into the main subjects of the call, wherever in it they came up. Every line that the model writes must
  * name the lines of the transcript it comes from, and is checked against them: a figure, a name or a job that was
  * never said there is thrown out. The to-dos that the rules have found are put to the model, which drops what is none,
  * says the others clearly and adds what is missing. So it can put things better than the rules do, find what they missed
@@ -27,30 +29,81 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
     private val check = Check(transcript, info, jots)
     private val place = transcript.withIndex().associate { it.value.id to it.index }
 
-    private class Topic(val title: String, val points: List<Line>)
-    private class Part(val topics: List<Topic>, val decisions: List<Line>, val tasks: List<Task>, val questions: List<Line>)
+    /** A stretch of the call on one subject, as one reading found it, and how long they were at it. */
+    private class Section(val title: String, val result: String, val points: List<Line>, val ms: Long = 0)
+    private class Part(val sections: List<Section>, val decisions: List<Line>, val tasks: List<Task>, val questions: List<Line>)
     private val nothing = Part(emptyList(), emptyList(), emptyList(), emptyList())
 
-    /** [step] hears how far it is, 0 to 1, and can stop the work by returning false; then the draft stands. */
-    fun write(name: String, step: (Float) -> Boolean = { true }): CallNotes {
-        val parts = split(); val read = ArrayList<Part>(); val all = parts.size + .45f
+    /** What one person said in one go, which the model reads as one line under the first [ids]. */
+    class Go(val ids: List<Int>, val voice: Int, val text: String) { val id get() = ids[0] }
+    /** The talk without what only says "I am listening", and with what belongs together in one line: a third less to read, and nothing lost. */
+    internal val talk: List<Go> = ArrayList<Go>().also { out ->
+        var end = 0L; var asked = false
+        for (u in transcript) {
+            val t = Text.clean(u.text); val nod = NOD.matches(t); if (t.isEmpty() || nod && !asked) continue
+            val last = out.lastOrNull()
+            if (last != null && last.voice == u.voice && u.startMs - end < 15_000 && last.text.length + t.length < 420) out[out.lastIndex] = Go(last.ids + u.id, u.voice, last.text + " " + t) else out += Go(listOf(u.id), u.voice, t)
+            end = u.endMs; asked = t.endsWith('?')
+        }
+        if (out.isEmpty()) transcript.mapTo(out) { Go(listOf(it.id), it.voice, it.text) }
+    }
+    private val goOf = HashMap<Int, Go>().also { m -> for (g in talk) for (i in g.ids) m[i] = g }
+
+    /**
+     * [step] hears how far it is, 0 to 1, and can stop the work by returning false; then the draft stands. [soon] gets
+     * what is there after every part of a long call, so that its owner has something to read while the rest is written.
+     */
+    fun write(name: String, soon: (CallNotes) -> Unit = {}, step: (Float) -> Boolean = { true }): CallNotes {
+        val parts = split(); val read = ArrayList<Part>(); val long = parts.size > 1; val all = parts.size + if (long) 1.1f else .45f
         for ((i, p) in parts.withIndex()) {
             if (!step(i / all)) return draft
             val x = part(p) { share -> step((i + share * .7f) / all) }; if (over) return draft
-            read += Part(x.topics, x.decisions, todos(p) { share -> step((i + .7f + share * .28f) / all) }, x.questions); if (over) return draft
+            read += Part(x.sections, x.decisions, todos(p) { share -> step((i + .7f + share * .28f) / all) }, x.questions); if (over) return draft
+            if (long && i < parts.lastIndex) sections(read.flatMap { it.sections }).let { l -> if (l.isNotEmpty()) soon(draft.copy(title = "", overview = emptyList(), tasks = emptyList(), decisions = emptyList(), questions = emptyList(), facts = emptyList(), risks = emptyList(), people = emptyList(), by = name, chapters = chapters(l), points = emptyList(), topics = plain(l))) }
         }
         if (!step(parts.size / all)) return draft
-        val topics = topics(read.flatMap { it.topics }); val points = topics.flatMap { it.points }
-        if (points.isEmpty()) return draft
-        val decisions = one(read.flatMap { it.decisions }); val tasks = read.flatMap { it.tasks }.let { l -> val out = ArrayList<Task>(); for (t in l) if (out.none { it.owner == t.owner && same(it.text, it.from, t.text, t.from) }) out += t; out.sortedBy { it.from.firstOrNull() ?: 0 } }; val questions = one(read.flatMap { it.questions })
-        val (title, told) = whole(if (parts.size == 1) parts[0] else null, topics, decisions, tasks) { step((parts.size + it * .4f) / all) }; if (over) return draft
-        step(1f); val overview = brief(worth(told.flatMap(::thoughts), title), tasks).ifEmpty { points.take(4) }
+        val sections = sections(read.flatMap { it.sections }); if (sections.isEmpty()) return draft
+        val topics = if (long) sorted(sections) { step((parts.size + it * .65f) / all) } else plain(sections); if (over) return draft
+        val points = topics.flatMap { it.points }
+        val decisions = one(read.flatMap { it.decisions }); val tasks = read.flatMap { it.tasks }.let { l -> val out = ArrayList<Task>(); for (t in l) if (out.none { it.owner == t.owner && same(it.text, it.from, t.text, t.from) }) out += t; out.sortedBy { it.from.firstOrNull() ?: 0 } }; val questions = one(read.flatMap { it.questions }).filter { it.text.endsWith("?") }.takeLast(6)
+        val (title, told) = whole(if (long) null else parts[0], topics, decisions, tasks) { step((parts.size + (if (long) .65f else 0f) + it * .4f) / all) }; if (over) return draft
+        step(1f)
+        // Where there are topics, they are what the reader came for: the summary stays short enough to show them on the first screen.
+        val overview = brief(worth(told.flatMap(::thoughts), title), tasks).ifEmpty { points.take(4) }.take(if (topics.size > 2) 3 else 6)
         // A model that says next to nothing about a call of which there is much to say does not take the place of the rules.
         if (overview.size + points.size < 3 && draft.overview.size > 1) return draft
-        return draft.copy(title = title ?: draft.title, overview = overview, tasks = tasks.map(::undated), decisions = decisions, questions = questions, by = name, chapters = chapters(topics).ifEmpty { draft.chapters }, points = emptyList(), risks = emptyList())
+        // What the rules picked out as worth keeping stands in the topics by now, in clearer words.
+        return draft.copy(facts = emptyList(), title = title ?: draft.title, overview = overview, tasks = tasks.map(::undated), decisions = decisions, questions = questions, by = name, chapters = chapters(sections).ifEmpty { draft.chapters }, points = emptyList(), risks = emptyList(), topics = topics)
     }
 
-    /** Lines that say something, and not what another one, or the [title], has said already. */
+    /** Each section as a topic of its own, with the time that was spent on it. */
+    private fun plain(l: List<Section>): List<Topic> = l.map { Topic(it.title, it.result, it.points, it.ms) }
+
+    /**
+     * The main subjects of a long call: a handful that someone can take in, each put together from the small ones that
+     * the parts brought. Which belong together is told by the words of the talk ([Subjects]); the model names each and
+     * says where it ended. What it writes is held against the talk like everything else.
+     */
+    private fun sorted(l: List<Section>, step: (Float) -> Boolean): List<Topic> {
+        val at = l.map { place[start(it)] ?: 0 }; val said = l.indices.map { i -> transcript.subList(if (i == 0) 0 else at[i], maxOf(at.getOrElse(i + 1) { transcript.size }, at[i] + 1)).flatMap { Text.content(it.text) } + Text.content(l[i].title) }
+        val all = Subjects.divide(said); return all.mapIndexed { n, range ->
+            val of = l.slice(range); val ms = of.sumOf { it.ms }; if (of.size == 1) return@mapIndexed Topic(of[0].title, of[0].result, of[0].points, ms)
+            val points = of.flatMap { it.points }; var k = 0
+            val told = buildString { appendLine("Notes of one stretch of a call with ${others()}, in the order it went:"); of.forEach { x -> appendLine("${x.title}:"); x.points.forEach { appendLine("${++k}. ${it.text}") }; if (x.result.isNotEmpty()) appendLine("In the end: ${x.result}") }; appendLine() }
+            val m = ask(told + JOIN, JOINED, 320, 700f) { step((n + it) / all.size) } ?: emptyMap<String, Any>(); if (over) return emptyList()
+            // What the model holds to be weightiest, and something of every stretch that it passed over.
+            val keep = numbers(m["keep"]).mapNotNull { points.getOrNull(it - 1) }; val most = maxOf(4, minOf(8, of.size + 1))
+            val shown = worth(keep + together(of.map { x -> if (x.points.any { it in keep }) emptyList() else x.points.take(1) }) + together(of.map { it.points })).take(most).sortedBy { it.from.first() }
+            val longest = of.maxByOrNull { it.ms }!!; Topic(title(m) ?: longest.title, result(m, null) ?: longest.result.ifEmpty { of.last().result }, shown, ms)
+        }
+    }
+    /** The points of the stretches that belong to one subject: from each its first, then its next, until there are enough, in the order they were said. */
+    private fun together(l: List<List<Line>>): List<Line> {
+        val out = ArrayList<Line>(); for (k in 0 until (l.maxOfOrNull { it.size } ?: 0)) for (p in l) { val x = p.getOrNull(k) ?: continue; if (out.size < 8 && out.none { alikeText(it.text, x.text) }) out += x }
+        return out.sortedBy { it.from.first() }
+    }
+    private fun alikeText(a: String, b: String) = Text.overlap(Text.content(a), Text.content(b)) >= .75
+
     /** The day stands under a to-do, so its words need not say it again: "Ask Farhan and let you know tomorrow", tomorrow. "The slides for Monday" are another matter. */
     private fun undated(t: Task): Task {
         val w = dates.all(t.text).lastOrNull { it.date == t.due?.date && it.time == null && !it.range.isEmpty() } ?: return t
@@ -70,33 +123,42 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
         val out = ArrayList<String>(); for (p in l.text.split(ENDS)) if (out.isNotEmpty() && (p.length < 25 || LEANS.containsMatchIn(p))) out[out.lastIndex] += " $p" else out += p
         return out.map { l.copy(text = it) }
     }
+    /** Lines that say something, and not what another one, or the [title], has said already. */
     private fun worth(l: List<Line>, title: String? = null): List<Line> { val out = ArrayList<Line>(); val head = title?.let(Text::content).orEmpty(); val names = (listOfNotNull(info.name) + info.people.values + "the call").flatMap(Text::content).toSet(); for (x in l) { val c = Text.content(x.text); if ((c.toSet() - names).size < 2 || head.isNotEmpty() && head.containsAll(c) || out.any { Text.overlap(c, Text.content(it.text)) >= .8 }) continue; out += x }; return out }
     /** Without the sentences that only say again what stands above them. */
     private fun fresh(l: List<Line>): List<Line> { val seen = ArrayList<List<String>>(); return l.mapNotNull { x -> val left = x.text.split(Regex("(?<=[.!?।])\\s+")).filter { s -> val c = Text.content(s); (seen.none { Text.overlap(c, it) >= .72 }).also { if (it) seen += c } }; if (left.isEmpty()) null else x.copy(text = left.joinToString(" ")) } }
     private fun one(l: List<Line>): List<Line> { val out = ArrayList<Line>(); for (x in l) if (out.none { same(it.text, it.from, x.text, x.from) }) out += x; return out.sortedBy { it.from.first() }.take(12) }
-    /** What was talked about, in order. A subject that goes on in the next part, or comes up again, is one. */
-    private fun topics(l: List<Topic>): List<Topic> {
-        val out = ArrayList<Topic>(); val seen = ArrayList<Line>()
-        for (t in l) { val p = worth(t.points).filter { x -> seen.none { Text.overlap(Text.content(it.text), Text.content(x.text)) >= .8 } }; if (p.isEmpty()) continue; seen += p; val i = out.indexOfFirst { val a = Text.content(it.title); val b = Text.content(t.title); a.isNotEmpty() && Text.overlap(a, b) >= .6 }; if (i >= 0) out[i] = Topic(out[i].title, (out[i].points + p).take(6)) else out += Topic(t.title, p) }
-        return out.sortedBy { t -> t.points.minOf { it.from.first() } }.take(14)
+    /** What was talked about, in order. A subject that goes on in the next part is one. */
+    private fun sections(found: List<Section>): List<Section> {
+        val l = found.map { t -> Section(t.title, t.result, worth(t.points), t.ms) }.filter { it.points.isNotEmpty() }.sortedBy { start(it) }.let { all -> val c = chapters(all); all.mapIndexed { i, t -> Section(t.title, t.result, t.points, c[i].toMs - c[i].fromMs) } }
+        val out = ArrayList<Section>(); val seen = ArrayList<Line>()
+        for (t in l) {
+            val p = t.points.filter { x -> seen.none { Text.overlap(Text.content(it.text), Text.content(x.text)) >= .8 } }; seen += p
+            val i = out.indexOfLast { val a = Text.content(it.title); val b = Text.content(t.title); a.isNotEmpty() && Text.overlap(a, b) >= .6 }
+            if (i >= 0 && (i >= out.size - 3 || p.isEmpty())) out[i] = Section(out[i].title, t.result.ifEmpty { out[i].result }, (out[i].points + p).take(8), out[i].ms + t.ms) else if (p.isNotEmpty()) out += Section(t.title, t.result, p, t.ms)
+        }
+        return out.sortedBy(::start)
     }
-    private fun chapters(l: List<Topic>): List<Chapter> { val starts = l.map { t -> place[t.points.minOf { it.from.first() }] ?: 0 }; return l.mapIndexed { i, t -> val last = (starts.getOrNull(i + 1)?.minus(1) ?: transcript.lastIndex).coerceAtLeast(starts[i]); Chapter(t.title, transcript[starts[i]].startMs, transcript[last].endMs, t.points, starts[i], last) } }
+    private fun start(t: Section) = t.points.minOf { it.from.first() }
+    private fun chapters(l: List<Section>): List<Chapter> { val starts = l.map { t -> place[t.points.minOf { it.from.first() }] ?: 0 }; return l.mapIndexed { i, t -> val last = (starts.getOrNull(i + 1)?.minus(1) ?: transcript.lastIndex).coerceAtLeast(starts[i]); Chapter(t.title, transcript[starts[i]].startMs, transcript[last].endMs, t.points, starts[i], last) } }
+    private fun minutes() = (transcript.last().endMs - transcript.first().startMs) / 60_000 + 1
 
-    private fun who(u: Utterance) = if (u.voice == 0) "You" else info.short(u.voice).capital()
+    private fun who(g: Go) = if (g.voice == 0) "You" else info.short(g.voice).capital()
     /** The voice that goes by [name], if one does. */
     private fun voice(name: String): Int? = if (!info.many) null else (1..info.voices).firstOrNull { info.short(it).equals(name, true) || info.name(it).equals(name, true) }
     /** The transcript as the model reads it. It stands first in everything that is asked, so that it is read only once. */
-    private fun heard(lines: List<Utterance>) = buildString { appendLine("Transcript:"); lines.forEach { appendLine("[${it.id}] ${who(it)}: ${Numbers.figures(Text.clean(it.text))}") }; if (jots.isNotEmpty()) { appendLine(); appendLine("What you typed during the call:"); jots.forEach { appendLine("- $it") } }; appendLine() }
+    private fun heard(lines: List<Go>) = buildString { appendLine("Transcript:"); lines.forEach { appendLine("[${it.id}] ${who(it)}: ${Numbers.figures(it.text)}") }; if (jots.isNotEmpty()) { appendLine(); appendLine("What you typed during the call:"); jots.forEach { appendLine("- $it") } }; appendLine() }
 
-    /** Parts of the call small enough to read at once, each beginning with the last lines of the one before. */
-    fun split(): List<List<Utterance>> {
-        val room = brain.context - ANSWER - 900
-        val out = ArrayList<List<Utterance>>(); var part = ArrayList<Utterance>(); var used = 0
-        for (u in transcript) {
-            // Bangla costs a small model several tokens a word, so it is counted by length and not guessed by words.
-            val cost = if (Text.isBangla(u.text)) u.text.length else u.text.length / 3 + 8
-            if (used + cost > room && part.size > 4) { out += part; part = ArrayList(part.takeLast(3)); used = part.sumOf { it.text.length / 2 } }
-            part += u; used += cost
+    /** Parts of the call small enough to read at once, about as long as each other, each beginning with the last lines of the one before. */
+    internal fun split(): List<List<Go>> {
+        // Bangla costs a small model several tokens a word, so it is counted by length and not guessed by words.
+        fun cost(g: Go) = if (Text.isBangla(g.text)) g.text.length else (g.text.length / 3.7).toInt() + 9
+        val room = minOf(brain.context - ANSWER - 900, AT_ONCE); val whole = talk.sumOf(::cost); val each = minOf(room, whole / maxOf(1, (whole + room - 1) / room) + 160)
+        val out = ArrayList<List<Go>>(); var part = ArrayList<Go>(); var used = 0
+        for (g in talk) {
+            val c = cost(g)
+            if (used + c > each && part.size > 4) { out += part; part = ArrayList(part.takeLast(2)); used = part.sumOf(::cost) }
+            part += g; used += c
         }
         if (part.size > 3 || out.isEmpty()) out += part else out[out.lastIndex] = out.last() + part
         return out
@@ -105,20 +167,29 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
     private var over = false
     private fun ask(user: String, grammar: String, most: Int, long: Float, step: (Float) -> Boolean): Map<*, *>? = Json.readCut(brain.answer(system(), user, grammar, most) { t -> step((t.length / long).coerceAtMost(.97f)).also { if (!it) over = true } }) as? Map<*, *>
     private fun Map<*, *>.items(k: String) = (this[k] as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }
+    private fun numbers(x: Any?) = (x as? List<*>).orEmpty().mapNotNull { (it as? Number)?.toInt() }.distinct()
+    private fun title(x: Map<*, *>): String? = (x["title"] as? String)?.trim()?.trim('.', '"')?.takeIf { it.length > 2 }?.let(check::plain)?.capital()
+    /** What came of a subject, if it was really said, near the lines [from] or anywhere. */
+    private fun result(x: Map<*, *>, from: List<Int>?): String? = (x["result"] as? String)?.trim()?.let(::uncut)?.takeIf { it.length > 12 && !EMPTY.containsMatchIn(it) && check.holds(it, null) }?.let(::finish)
 
     /** A line that the model wrote, tied to the place it speaks of: the one it names, or else the one it was plainly made from. */
     private fun line(x: Map<*, *>, ids: Set<Int>): Line? {
-        val t = (x["text"] as? String)?.trim()?.takeIf { it.length > 3 } ?: return null
-        val from = (x["lines"] as? List<*>).orEmpty().mapNotNull { (it as? Number)?.toInt() }.filter { it in ids }.distinct()
-        if (from.isNotEmpty() && check.holds(t, from)) return Line(finish(t), from)
-        return check.place(t, ids)?.let { Line(finish(t), listOf(it)) }
+        val t = (x["text"] as? String)?.trim()?.let(::uncut)?.takeIf { it.length > 3 } ?: return null
+        val from = numbers(x["lines"]).filter { it in ids }
+        // One line that the model read can be several of the transcript: the one that says it best is where a tap goes.
+        if (from.isNotEmpty() && check.holds(t, from.flatMap(::around))) return Line(finish(t), from.map { i -> around(i).let { l -> if (l.size > 1) check.place(t, l.toSet()) ?: i else i } }.distinct())
+        return check.place(t, ids.flatMap(::around).toSet())?.let { Line(finish(t), listOf(it)) }
     }
 
-    private fun part(lines: List<Utterance>, step: (Float) -> Boolean): Part {
+    private fun around(id: Int): List<Int> = goOf[id]?.ids ?: listOf(id)
+
+    private fun part(lines: List<Go>, step: (Float) -> Boolean): Part {
         val ids = lines.map { it.id }.toSet()
-        val m = ask(heard(lines) + PART, GRAMMAR, ANSWER, 3_600f, step) ?: return nothing
+        // Left to itself a small model now and then stops after its first subject and passes over the rest. How much was said tells how many there are at least.
+        val least = (lines.sumOf { Text.words(it.text).size } / 140).coerceIn(1, 4)
+        val m = ask(heard(lines) + PART.replace("one to five", if (least > 1) "${COUNT[least]} to ${COUNT[least + 2]}" else "one to three"), GRAMMAR.replace("topic){0,5}", "topic){${least - 1},5}"), ANSWER, 4_200f, step) ?: return nothing
         return Part(
-            m.items("topics").mapNotNull { t -> val name = (t["title"] as? String)?.trim()?.trim('.', '"')?.takeIf { it.length > 2 }?.let(check::plain) ?: return@mapNotNull null; val p = t.items("points").mapNotNull { line(it, ids) }; if (p.isEmpty()) null else Topic(name.capital(), p) },
+            m.items("topics").mapNotNull { t -> val name = title(t) ?: return@mapNotNull null; val p = t.items("points").mapNotNull { line(it, ids) }; if (p.isEmpty()) null else Section(name, result(t, p.flatMap { it.from }) ?: "", p) },
             m.items("decisions").mapNotNull { line(it, ids) }.map { it.copy(on = dates.first(it.text) ?: it.from.firstNotNullOfOrNull { id -> dates.first(said(id)) }) },
             emptyList(),
             m.items("questions").mapNotNull { line(it, ids) },
@@ -129,7 +200,7 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
     private fun task(x: Map<*, *>, ids: Set<Int>): Task? {
         val l = line(x, ids) ?: return null; val due = (x["due"] as? String)?.takeIf { it.isNotBlank() }; val whose = (x["who"] as? String).orEmpty().trim(); val v = voice(whose)
         // A small model that did not understand copies whole lines of the talk. A to-do is short.
-        if (Text.words(l.text).size > 26 || TALK.containsMatchIn(l.text)) return null
+        if (Text.words(l.text).size > 24 || TALK.containsMatchIn(l.text) || !bangla && SPOKEN.containsMatchIn(l.text)) return null
         val o = when { whose.equals("me", true) || whose.equals("you", true) -> Owner.ME; v != null -> Owner.THEM; info.many && whose.equals("them", true) -> Owner.OTHER; whose.equals("both", true) -> Owner.BOTH; whose.equals("them", true) || whose.equals(info.themShort, true) || info.name?.contains(whose, true) == true -> Owner.THEM; else -> Owner.OTHER }
         if (o == Owner.OTHER && !whose.equals("them", true) && !check.named(whose)) return null
         // A day counts only if it was said in the lines the task comes from.
@@ -138,13 +209,13 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
     }
 
     /**
-     * What is to be done. The rules find nearly everything that sounds like a promise, and much that is none; the model
-     * goes through their list, puts each one so that it can be done from the note alone, and adds what they missed.
+     * What is to be done. The model finds it and puts it so that it can be done from the note alone. The rules find
+     * nearly everything that sounds like a promise, and much that is none: they say who was speaking and on what day it
+     * is due, and what they are sure of is not lost. Shown their list, a small model copies it, sense or no sense.
      */
-    private fun todos(lines: List<Utterance>, step: (Float) -> Boolean): List<Task> {
-        val ids = lines.map { it.id }.toSet(); val rules = draft.tasks.filter { t -> t.from.any { it in ids } }.take(14)
-        val hint = if (rules.isEmpty()) "" else "A simple search found these. Some are wrong, and some are unclear:\n" + rules.joinToString("\n") { "- ${owner(it)}: ${it.text}" } + "\n\n"
-        val found = ask(heard(lines) + "Now the to-dos. " + hint + TODO, TASKS, 900, 1_400f, step)?.takeIf { it["tasks"] is List<*> }?.items("tasks")?.mapNotNull { task(it, ids) }
+    private fun todos(lines: List<Go>, step: (Float) -> Boolean): List<Task> {
+        val ids = lines.map { it.id }.toSet(); val within = lines.flatMap { it.ids }.toSet(); val rules = draft.tasks.filter { t -> t.from.any { it in within } }.take(14)
+        val found = ask(heard(lines) + TODO, TASKS, 900, 1_400f, step)?.takeIf { it["tasks"] is List<*> }?.items("tasks")?.mapNotNull { task(it, ids) }
             // An answer that cannot be read leaves the rules' own judgement: a day that was named is a good sign.
             ?: return rules.filter { it.agreed && it.due != null }
         val out = ArrayList<Task>()
@@ -163,7 +234,11 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
     private fun said(id: Int) = place[id]?.let { transcript[it].text }.orEmpty()
     /** The owner is "you" in what is written for them, whatever the model made of the name in the transcript. */
     private fun you(t: String) = t.replace(ME) { m -> val first = m.range.first == 0 || t.substring(0, m.range.first).trimEnd().last() in ".:!?"; (if (m.groupValues[1].isEmpty()) "you" else "your").let { if (first) it.capital() else it } }
-    private fun finish(t: String) = Numbers.figures(you(t)).capital().let { if (it.last() in ".?!।") it else "$it." }
+    /** An answer that ran into its limit in the middle of a sentence ends with the one before. */
+    private fun uncut(t: String): String = if (t.length < 250 || t.last() in ".!?।") t else t.lastIndexOfAny(charArrayOf('.', '!', '?', '।')).let { if (it > 60) t.take(it + 1) else t }
+    /** "It was noted that the disk is full" is "The disk is full". Who wants something, or is against it, stays. */
+    private fun bare(t: String): String { val m = SAID_THAT.find(t) ?: return t; val rest = t.substring(m.range.last + 1).trim(); return if (rest.length < 20 || LEANS.containsMatchIn(rest)) t else rest.capital() }
+    private fun finish(t: String) = Numbers.figures(you(bare(t))).capital().let { if (it.last() in ".?!।") it else "$it." }
     private fun owner(t: Task) = when (t.owner) { Owner.ME -> "You"; Owner.THEM -> t.ownerName ?: info.themShort; Owner.BOTH -> "both"; Owner.OTHER -> t.ownerName ?: "someone else" }
 
     private fun alike(a: String, af: List<Int>, b: String, bf: List<Int>) = Text.overlap(Text.content(a), Text.content(b)) + if (af.any { x -> bf.any { kotlin.math.abs(it - x) <= 1 } }) .3 else 0.0
@@ -173,15 +248,15 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
     }
 
     /** The title, and the call in a few sentences, the first of which can stand alone. [lines]: the transcript, where it fits; else it is told from the notes. */
-    private fun whole(lines: List<Utterance>?, topics: List<Topic>, decisions: List<Line>, tasks: List<Task>, step: (Float) -> Boolean): Pair<String?, List<Line>> {
+    private fun whole(lines: List<Go>?, topics: List<Topic>, decisions: List<Line>, tasks: List<Task>, step: (Float) -> Boolean): Pair<String?, List<Line>> {
         val from = lines?.let(::heard) ?: buildString {
-            appendLine("Notes of a call with ${others()}, ${(transcript.last().endMs - transcript.first().startMs) / 60_000 + 1} minutes:"); topics.forEach { t -> appendLine(t.title); t.points.forEach { appendLine("[${it.from.first()}] ${it.text}") } }
+            appendLine("Notes of a call with ${others()}, ${minutes()} minutes:"); topics.forEach { t -> appendLine("${t.title}, ${t.ms / 60_000 + 1} min"); if (t.result.isNotEmpty()) appendLine("Result: ${t.result}"); t.points.forEach { appendLine("[${it.from.first()}] ${it.text}") } }
             if (decisions.isNotEmpty()) { appendLine("Decided:"); decisions.forEach { appendLine("[${it.from.first()}] ${it.text}") } }
             if (tasks.isNotEmpty()) { appendLine("To do:"); tasks.forEach { appendLine("[${it.from.first()}] ${owner(it)}: ${it.text}") } }; appendLine()
         }
-        val m = ask(from + ALL, WHOLE, 600, 1_500f, step) ?: return null to emptyList()
+        val m = ask(from + if (lines == null) ALL_OF_IT else ALL, WHOLE, 600, 1_500f, step) ?: return null to emptyList()
         val title = (m["title"] as? String)?.trim()?.trim('.', '"')?.let(check::plain)?.takeIf { it.length in 4..70 && check.holds(it, null) }?.capital()
-        val ids = place.keys; fun told(x: Map<*, *>): Line? { val t = (x["text"] as? String)?.trim()?.takeIf { it.length > 8 && check.holds(it, null) } ?: return null; val f = (x["lines"] as? List<*>).orEmpty().mapNotNull { (it as? Number)?.toInt() }.filter { it in ids }.distinct().ifEmpty { listOfNotNull(check.place(t, ids)) }.ifEmpty { return null }; return Line(finish(t), f) }
+        val ids = place.keys; fun told(x: Map<*, *>): Line? { val t = (x["text"] as? String)?.trim()?.let(::uncut)?.takeIf { it.length > 8 && check.holds(it, null) } ?: return null; val f = numbers(x["lines"]).filter { it in ids }.ifEmpty { listOfNotNull(check.place(t, ids)) }.ifEmpty { return null }; return Line(finish(t), f) }
         val gist = (m["gist"] as? Map<*, *>)?.let(::told); return title to fresh(listOfNotNull(gist) + m.items("summary").mapNotNull(::told)).take(7)
     }
 
@@ -191,27 +266,42 @@ The transcript was made by speech recognition, so some words are wrong: work out
 Rules:
 - Use only what was said in the call. Never guess and never add advice.
 - Write whole, clear sentences in your own words that someone who was not there understands without the transcript. Do not copy spoken phrases.
-- Speak to the reader: "you" is the person called You, and ${if (info.many) "everyone else goes by name, so that it is clear who said or wants what" else "the other side is ${info.themShort.capital()}"}. Never write "I", "me" or "the speaker".
+- Speak to the reader: "you" is the person called You, and ${if (info.many) "everyone else goes by name, so that it is clear who said or wants what" else "the other side is ${info.themShort.capital()}"}. Never write "I", "me" or "the speaker", and never "he" or "she": use the name or "they".
 - Name in "lines" the numbers of the transcript lines that each item comes from.
 - Leave out greetings, jokes, small talk and talk about the call itself.
 - ${if (bangla) "Write in Bangla, in Bangla letters. Keep English product names as they are." else "Write in English."}"""
 
     companion object {
         private const val ANSWER = 1_500
-        private const val PART = "Write the minutes as JSON:\n- \"topics\": what the call was about, one to six subjects in order, each with a title of two to five words and its points. A point says what was reported, proposed, wanted or found out, by whom, with the figures, names and reasons that matter.\n- \"decisions\": only what they agreed on.\n- \"questions\": what was asked and is still open at the end.\nLeave a list empty when there is nothing for it."
-        private const val TODO = "Go through the call and write the final list as JSON, \"tasks\" in the order they came up: everything that someone said they will do after the call, or was asked to do and did not refuse. Keep what is right in the list above, leave out what is no real to-do or was already done in the call itself, such as presenting, explaining or deciding something, and add what is missing.\n- \"who\" is you, both, or the name of whoever does it.\n- \"text\" begins with a verb and says in one short sentence what to do, so clearly that it can be done from this note alone: name the thing itself, not \"it\", \"them\" or \"that\".\n- \"due\" is the day in the words used, or \"\"."
+        private val COUNT = listOf("no", "one", "two", "three", "four", "five", "six")
+        /** How much of the talk is read at once, about a quarter of an hour of it. With twice as much a small model passes over whole subjects, and it is hardly quicker. */
+        private const val AT_ONCE = 3_000
+        private const val ITSELF = "State the thing itself, not that someone said it: write \"The search is slow because the index is rebuilt every night\", never \"Leo mentioned that the search is slow\". Name a person only where it matters who wants it, does it or is against it."
+        private const val PART = "Write the minutes of this part as JSON:\n- \"topics\": the main things that were talked about, one to five, in order. Leave asides out. Each has\n  \"title\": two to six words that name the thing itself, like \"Price of the new servers\". Never \"Discussion\", \"Update\" or \"Next steps\".\n  \"points\": two to four things that someone who missed the call has to know: what is the case, what went wrong, what it costs, who wants what and why. One plain sentence each, with its figures and names.\n  \"result\": one sentence on where it ended: what was settled, who will do what, or what is still open.\n- \"decisions\": only what they agreed on.\n- \"questions\": what somebody asked and nobody could answer in the call, each as a question that ends in \"?\".\n$ITSELF Leave a list empty when there is nothing for it."
+        private const val TODO = "Now the to-dos. Write them as JSON, \"tasks\" in the order they came up: only what someone in the call said they will do after it, or was asked to do after it and did not refuse. A to-do is a piece of work with an outcome, like sending, asking, fixing, writing or booking something. Leave out ideas, wishes, opinions, how something works in general, and what was done in the call itself. Many stretches of talk have no to-do at all: then the list is empty.\n- \"who\" is you, both, or the name of whoever does it.\n- \"text\" begins with a verb and says in one short sentence what to do, so clearly that someone who was not there could do it: name the thing itself, not \"it\", \"them\" or \"that\".\n- \"due\" is the day in the words used, or \"\"."
+        private const val JOIN = "Put them together as one subject, as JSON:\n- \"title\": two to six words that name what most of it was about, so that someone who missed the call knows it from the title alone. Name the thing itself, never \"Discussion\", \"Analysis\" or \"Issues\".\n- \"keep\": the numbers of the three to six notes that someone who missed the call has to know, without two that say the same.\n- \"result\": one or two sentences on where it ended: what was settled, who will do what, with its figures and names, or what is still open. State the thing itself, not that it was discussed or noted."
         private const val ALL = "Now sum up the whole call as JSON:\n- \"title\": what it was about, at most seven words.\n- \"gist\": what came out of the call, in one sentence of at most 20 words for someone who has five seconds. Say the decision, result or problem itself, with its day or figure. Never write that they discussed, agreed on or went over things.\n- \"summary\": two to five more sentences on the rest, most important first, without saying the gist again."
+        private const val ALL_OF_IT = "Now sum up the whole call as JSON:\n- \"title\": what most of it was about, at most seven words.\n- \"gist\": the weightiest thing that came out of the whole call, in one sentence of at most 25 words for someone who has five seconds. Go by what was decided and by the subjects that took longest, not by what came first. Say the decision, result or problem itself, with its day or figure.\n- \"summary\": two or three more sentences, each on another of the subjects above that matters, saying what came of it. Never write that something was discussed, noted or agreed on without saying what."
         private const val TEXT = "text ::= \"\\\"\" char{4,260} \"\\\"\"\nchar ::= [^\"\\\\\\x00-\\x1F]\nlines ::= \"[\" num (\", \" num){0,3} \"]\"\nnum ::= [0-9]{1,5}\n"
         private const val ITEM = "item ::= \"{\\\"text\\\": \" text \", \\\"lines\\\": \" lines \"}\"\n"
+        /** One subject of a long call. */
+        const val JOINED = "root ::= \"{\\\"title\\\": \\\"\" char{3,54} \"\\\", \\\"keep\\\": [\" few (\", \" few){1,5} \"], \\\"result\\\": \\\"\" char{8,380} \"\\\"}\"\nfew ::= [1-9] [0-9]?\nchar ::= [^\"\\\\\\x00-\\x1F]\n"
         const val GRAMMAR = "root ::= \"{\\\"topics\\\": [\" topic (\", \" topic){0,5} \"], \\\"decisions\\\": [\" (item (\", \" item){0,5})? \"], \\\"questions\\\": [\" (item (\", \" item){0,3})? \"]}\"\n" +
-            "topic ::= \"{\\\"title\\\": \\\"\" char{3,44} \"\\\", \\\"points\\\": [\" item (\", \" item){0,3} \"]}\"\n" +
+            "topic ::= \"{\\\"title\\\": \\\"\" char{3,54} \"\\\", \\\"points\\\": [\" item (\", \" item){1,3} \"], \\\"result\\\": \" text \"}\"\n" +
             ITEM + TEXT
         const val TASKS = "root ::= \"{\\\"tasks\\\": [\" (task (\", \" task){0,11})? \"]}\"\n" + "task ::= \"{\\\"who\\\": \\\"\" name \"\\\", \\\"text\\\": \" text \", \\\"due\\\": \\\"\" char{0,40} \"\\\", \\\"lines\\\": \" lines \"}\"\nname ::= \"you\" | \"both\" | [A-Z\\u0980-\\u09FF] [^\"\\\\\\x00-\\x1F]{1,24}\n" + TEXT
         const val WHOLE = "root ::= \"{\\\"title\\\": \\\"\" char{4,60} \"\\\", \\\"gist\\\": \" item \", \\\"summary\\\": [\" item (\", \" item){0,4} \"]}\"\n" + ITEM + TEXT
+        /** Says no more than that someone is listening. */
+        private val NOD = Regex("(?:(?:yeah|yes|yep|yup|okay|ok|right|sure|oh|no|nope|cool|great|good|nice|exactly|alright|all right|mhm|mm-hmm|uh-huh|huh|wow|perfect|thanks|thank you|bye|bye-bye|hello|hi|hey|i see|got it|of course|absolutely|definitely|true|fine|hmm|আচ্ছা|হ্যাঁ|জি|ঠিক আছে|ওকে|না|হুম)[ ,.!?।]*){1,5}", RegexOption.IGNORE_CASE)
+        /** A result that is none. */
+        private val EMPTY = Regex("^(?:the (?:participants|speakers|group|team|call|people)|they|you)(?: and [\\w ]+)? (?:discussed|talked about|went over|spoke about|had a discussion)\\b|\\b(?:was|were|is|are|being|been) (?:also |only )?(?:discussed|mentioned|talked about|brought up|considered)\\b(?! as)|^the (?:discussion|conversation|talk) (?:moved|turned|focused|went|centered)\\b", RegexOption.IGNORE_CASE)
         /** What is done by saying it, in the call itself. */
-        private val TALK = Regex("^(?:agree|mention|acknowledge|greet|thank|introduce|present (?:yourself|self|oneself)|speak|talk about|outline|state|say that|note that|discuss|listen|express|explain|describe|confirm that|know|understand|think|experience|take (?:a|your|the) turn|be |have )\\b?", RegexOption.IGNORE_CASE)
+        private val TALK = Regex("^(?:agree|mention|acknowledge|greet|thank|introduce|present (?:yourself|self|oneself)|speak|talk about|outline|state |say |note that|ask (?:a|the) question|discuss|listen|express|explain|describe|confirm that|know|understand|think|experience|take (?:a|your|the) turn|be |have |suggest|propose|require|consider |hope|hesitate|wish|want |feel |pretend)", RegexOption.IGNORE_CASE)
+        /** Words of the talk itself that have no place in a to-do. */
+        private val SPOKEN = Regex("\\b(?:I|I'm|I've|I'll|we|we're|do do|for example,|or something|or whatever|my|you know|kind of|sort of|do that)\\b|\\b(?:well|no|so|uh|um),", RegexOption.IGNORE_CASE)
         /** Words with which something is promised, or asked for. A to-do that neither the rules found nor such a word backs is a small model's guess. */
         private val PLEDGE = Regex("\\b(?:i'?ll|we'?ll|you'?ll|he'?ll|she'?ll|they'?ll|will|going to|gonna|can you|could you|would you|please|need(?:s)? to|have to|has to|should|must|let me|make sure|don'?t forget|remember to|want you to|i can|i could|we can|on it|assigned?|responsible|in charge|your (?:job|task|part)|by (?:the|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|end)|tomorrow|tonight|next (?:week|time|meeting|month))\\b", RegexOption.IGNORE_CASE)
+        private val SAID_THAT = Regex("^(?:it (?:was|is|has been) (?:also |then )?(?:noted|established|determined|concluded|mentioned|stated|explained|pointed out|found|said|confirmed|clarified|identified|observed|decided|agreed|asked)|(?:you|the group|the team|they|everyone|both|[A-Z][\\w']*(?: [A-Z\\d][\\w']*)?) (?:also |then )?(?:stated|mentioned|noted|said|pointed out|explained|reported|clarified|confirmed|observed|added|described|indicated|decided|agreed)) that ", RegexOption.IGNORE_CASE)
         private val ENDS = Regex("(?<=[a-z\\d)%][.!?]) (?=\\p{Lu})|(?<=।) ")
         private val LEANS = Regex("^(?:it|that|this|they|these|those|then|so|but|and|he|she|his|her|their|its|both|also|however|therefore|otherwise)\\b", RegexOption.IGNORE_CASE)
         private val OF_THAT_DAY = Regex("\\b(?:for|from|of|about|since|the|this|that|and|or|to|until|till|between|after|before)$", RegexOption.IGNORE_CASE)

@@ -262,7 +262,7 @@ class ReviveJob : JobService() {
 }
 
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { if (i.action in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED) ) { com.jubayed.baithak.work.Morning.plan(c); if (c.app.prefs.welcomed) { Helper.plan(c); Helper.soon(c) } } }
+    override fun onReceive(c: Context, i: Intent) { if (i.action in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED) ) { com.jubayed.baithak.work.Morning.plan(c); com.jubayed.baithak.work.WorkJob.resume(c); if (c.app.prefs.welcomed) { Helper.plan(c); Helper.soon(c) } } }
 }
 
 /** What some makers add on top of Android: their own list of apps that may start by themselves. */

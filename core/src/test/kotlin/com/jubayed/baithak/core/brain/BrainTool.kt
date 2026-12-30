@@ -18,12 +18,17 @@ fun main(a: Array<String>) {
         private val c = SocketChannel.open(StandardProtocolFamily.UNIX).apply { connect(UnixDomainSocketAddress.of(f.path)) }
         override val input = Channels.newInputStream(c); override val output = Channels.newOutputStream(c); override fun close() = c.close()
     }
-    val brain = if (a[0] == "-") null else LlamaServer(File(home, "llama-server"), home, File(a[0]), sock, a[1].toInt(), (System.getenv("CTX") ?: "6144").toInt(), ::wire) { l -> if ("eval time" in l || "rror" in l) System.err.println("LLM $l") }
+    // "ask": only what the model would be asked, a file for each question.
+    val brain = if (a[0] == "-") null else if (a[0] == "ask") object : Brain { var n = 0; override val context = (System.getenv("CTX") ?: "8192").toInt(); override fun count(text: String) = text.length / 4; override fun close() = Unit
+        override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, onText: (String) -> Boolean): String { File(out, "ask-${n++}.json").writeText(Json.write(mapOf("system" to system, "user" to user, "grammar" to grammar, "most" to maxTokens))); return "{}" } } else LlamaServer(File(home, "llama-server"), home, File(a[0]), sock, a[1].toInt(), (System.getenv("CTX") ?: "6144").toInt(), ::wire) { l -> if ("eval time" in l || "rror" in l) System.err.println("LLM $l") }
     for (p in a.drop(3)) {
         val lines = File(p).readLines(); val people = lines[0].drop(1).split('|')
         val said = lines.drop(1).map { it.split('\t') }.filter { it.size == 4 }.mapIndexed { n, (f, t, v, x) -> Utterance(n + 1, if (v == "0") Who.ME else Who.THEM, f.toLong(), t.toLong(), x, voice = v.toInt()) }
         val info = CallInfo(Fixtures.tuesday, "Team", group = true, voices = people.size, people = people.mapIndexed { i, n -> i + 1 to n }.toMap()); val draft = Engine(info).notes(said); val t = System.nanoTime()
-        val notes = if (brain == null) draft else { val raw = File(out, "$name.${File(p).nameWithoutExtension}.raw.txt").apply { writeText("") }; Scribe(object : Brain by brain { override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, onText: (String) -> Boolean): String = brain.answer(system, user, grammar, maxTokens, onText).also { raw.appendText(it + "\n\n") } }, info, said, draft).write(name) }; val s = (System.nanoTime() - t) / 1e9
+        val notes = if (brain == null) draft else { val raw = File(out, "$name.${File(p).nameWithoutExtension}.raw.txt").apply { writeText("") }
+            // BAITHAK_SAID=folder of an earlier run: its answers to the parts are used again, to try what comes after them.
+            val had = System.getenv("BAITHAK_SAID")?.let { File(it, raw.name) }?.takeIf { it.isFile }?.readText()?.split("\n\n")?.filterTo(ArrayDeque()) { it.isNotBlank() } ?: ArrayDeque()
+            Scribe(object : Brain by brain { override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, onText: (String) -> Boolean): String = ((if ("decisions" in grammar.orEmpty() || grammar == Scribe.TASKS) had.removeFirstOrNull() else null) ?: brain.answer(system, user, grammar, maxTokens, onText)).also { raw.appendText(it + "\n\n") } }, info, said, draft).write(name) }; val s = (System.nanoTime() - t) / 1e9
         val pid = ProcessHandle.current().children().toList().firstOrNull()?.pid()
         val mem = pid?.let { File("/proc/$it/status").readLines().filter { l -> l.startsWith("VmHWM") || l.startsWith("RssAnon") || l.startsWith("RssFile") }.joinToString { l -> l.substringBefore(':') + " " + l.filter(Char::isDigit).toLong() / 1024 + " MB" } }
         val head = "=== $name on ${File(p).name}: ${"%.0f".format(s)} s, told=${notes.told}, $mem"; println(head); File(out, "$name.${File(p).nameWithoutExtension}.txt").writeText(head + "\n" + Fixtures.show(notes))

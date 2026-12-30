@@ -122,9 +122,9 @@ class AppLine(c: Context) : LinearLayout(c) {
 class PacePage(act: MainActivity) : ListPage(act) {
     override val address get() = "pace"; override val title get() = s(R.string.pace_title)
     override fun LinearLayout.tools() { put(act.icon(R.drawable.ic_share, R.string.pace_share) { all?.let { act.send(told(it)) } }) }
-    private class All(val open: Int?, val fast: Int?, val battery: Int?, val minutes: Int, val warm: Int?, val memory: List<Pair<Int, Int>>, val told: Int?, val smooth: Pair<Float, Int>?, val room: Pair<Int, Int>, val whole: Int)
+    private class All(val open: Int?, val fast: Int?, val battery: Int?, val minutes: Int, val warm: Int?, val memory: List<Pair<Int, Int>>, val told: Int?, val smooth: Pair<Float, Int>?, val room: Pair<Int, Int>, val whole: Int, val trouble: String?)
     private var all: All? = null
-    override fun refresh() = load({ val p = app.pace; All(p.usual(Pace.Of.OPEN), p.last(Pace.Of.FAST), p.last(Pace.Of.BATTERY), p.last(Pace.Of.MINUTES) ?: 0, p.last(Pace.Of.WARM), listOf(R.string.pace_rest to Pace.Of.REST, R.string.pace_call to Pace.Of.CALL, R.string.pace_words to Pace.Of.WORDS, R.string.pace_brain to Pace.Of.BRAIN).mapNotNull { (n, k) -> p.last(k)?.let { n to it } }, p.last(Pace.Of.TOLD), p.smooth(), p.room(), app.bench.models.memoryMb.toInt()) }) { all = it; show(it) }
+    override fun refresh() = load({ val p = app.pace; All(p.usual(Pace.Of.OPEN), p.last(Pace.Of.FAST), p.last(Pace.Of.BATTERY), p.last(Pace.Of.MINUTES) ?: 0, p.last(Pace.Of.WARM), listOf(R.string.pace_rest to Pace.Of.REST, R.string.pace_call to Pace.Of.CALL, R.string.pace_words to Pace.Of.WORDS, R.string.pace_brain to Pace.Of.BRAIN).mapNotNull { (n, k) -> p.last(k)?.let { n to it } }, p.last(Pace.Of.TOLD), p.smooth(), p.room(), app.bench.models.memoryMb.toInt(), p.trouble) }) { all = it; show(it) }
 
     private fun size(mb: Int) = if (mb >= 1000) "%.1f GB".format(mb / 1000f) else "$mb MB"
     private fun long(s: Int) = if (s < 100) "$s s" else Said.long(s * 1000L)
@@ -138,6 +138,7 @@ class PacePage(act: MainActivity) : ListPage(act) {
         head(R.string.pace_memory); if (a.memory.isEmpty()) line("none", no, ""); val most = a.memory.maxOfOrNull { it.second } ?: 1; for ((n, v) in a.memory) line("m$n", s(n), size(v), v / maxOf(most, a.whole / 3).toFloat())
         head(R.string.pace_smooth); if (a.smooth == null) line("none2", no, "") else { line("frames", s(R.string.pace_frames), "%.1f%%".format(minOf(a.smooth.first, 1f) * 100)); line("slow", s(R.string.pace_slow), "${a.smooth.second} ms") }
         head(R.string.pace_room); line("models", s(R.string.pace_models), size(a.room.first)); line("calls", s(R.string.home_calls), size(a.room.second)); if (a.told != null) { head(R.string.set_brain); line("told", s(R.string.pace_summary), long(a.told)) }
+        if (a.trouble != null) { head(R.string.pace_trouble); line("trouble", s(R.string.pace_trouble_last), "", under = a.trouble) }
         flow.show(out)
     }
     /** The same figures as plain words, to be sent on. */
@@ -145,7 +146,7 @@ class PacePage(act: MainActivity) : ListPage(act) {
         appendLine("Baithak ${runCatching { act.packageManager.getPackageInfo(act.packageName, 0).versionName }.getOrNull()}, ${app.pace.phone}, ${size(a.whole)}")
         fun up(id: Int, vararg x: Any) = Tell.up(s(id, *x))
         a.open?.let { appendLine("${up(R.string.pace_open)}: ${"%.2f".format(it / 1000f)} s") }; a.fast?.let { appendLine("${up(R.string.pace_words)}: ${s(R.string.pace_fast_n, "%.1f".format(it / 100f))}") }; a.battery?.let { appendLine("${up(R.string.pace_battery_n, a.minutes)}: ${"%.1f".format(it / 100f)}%") }; a.warm?.let { appendLine("${up(R.string.pace_warm)}: ${it / 10f} °C") }
-        for ((n, v) in a.memory) appendLine("${s(R.string.pace_memory)}, ${s(n).replaceFirstChar(Char::lowercase)}: ${size(v)}"); a.smooth?.let { appendLine("${s(R.string.pace_frames)}: ${"%.1f".format(it.first * 100)}%, ${s(R.string.pace_slow).replaceFirstChar(Char::lowercase)}: ${it.second} ms") }; a.told?.let { appendLine("${s(R.string.pace_summary)}: ${long(it)}") }; append("${s(R.string.pace_room)}: ${s(R.string.pace_models).replaceFirstChar(Char::lowercase)} ${size(a.room.first)}, ${s(R.string.home_calls).replaceFirstChar(Char::lowercase)} ${size(a.room.second)}")
+        for ((n, v) in a.memory) appendLine("${s(R.string.pace_memory)}, ${s(n).replaceFirstChar(Char::lowercase)}: ${size(v)}"); a.smooth?.let { appendLine("${s(R.string.pace_frames)}: ${"%.1f".format(it.first * 100)}%, ${s(R.string.pace_slow).replaceFirstChar(Char::lowercase)}: ${it.second} ms") }; a.told?.let { appendLine("${s(R.string.pace_summary)}: ${long(it)}") }; a.trouble?.let { appendLine("${s(R.string.pace_trouble)}: $it") }; append("${s(R.string.pace_room)}: ${s(R.string.pace_models).replaceFirstChar(Char::lowercase)} ${size(a.room.first)}, ${s(R.string.home_calls).replaceFirstChar(Char::lowercase)} ${size(a.room.second)}")
     }
 }
 /** A name, its figure, and how much of the most that is. */

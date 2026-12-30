@@ -34,3 +34,12 @@ tasks.register<JavaExec>("show") {
     mainClass = providers.gradleProperty("main").orElse("com.jubayed.baithak.core.EngineShowKt")
     providers.gradleProperty("args").orNull?.let { args(it.split(',')) }
 }
+
+// gradle :core:icuTest -PcoreOnly runs the tests once more on ICU, which Android's own java.util.regex stands on. tools/icu/run.sh says why.
+val asm = configurations.create("asm"); dependencies { "asm"("org.ow2.asm:asm-commons:9.11.1") }
+tasks.register<Exec>("icuTest") {
+    group = "verification"; dependsOn("testClasses"); workingDir = rootDir
+    if (File("$native/ort").isDirectory) { environment("LD_LIBRARY_PATH", "$native/ort:$native/sherpa-onnx/native/linux-x64"); environment("BAITHAK_JAVA", "-Donnxruntime.native.path=$native/ort -Djava.library.path=$native/sherpa-onnx/native/linux-x64") }
+    val sets = project.extensions.getByType<SourceSetContainer>()
+    commandLine("tools/icu/run.sh", asm.asPath, sets["main"].output.asPath, sets["test"].output.asPath, sets["test"].runtimeClasspath.asPath)
+}

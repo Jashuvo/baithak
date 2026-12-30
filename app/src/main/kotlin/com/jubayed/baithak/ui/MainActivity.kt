@@ -40,7 +40,7 @@ class MainActivity : Activity() {
     }
     override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putStringArrayList("pages", ArrayList(stage.pages.mapNotNull { it.address })) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); take(i) }
-    override fun onStart() { super.onStart(); App.watch(watch); stage.refresh(); stage.top.shown() }
+    override fun onStart() { super.onStart(); com.jubayed.baithak.work.WorkJob.resume(this); App.watch(watch); stage.refresh(); stage.top.shown() }
     /** Opened by a tap, and not only brought back. */
     private var cold = false
     /** The first page has something on it: how long that took since the tap. */

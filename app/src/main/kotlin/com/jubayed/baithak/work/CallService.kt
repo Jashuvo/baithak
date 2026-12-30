@@ -29,7 +29,9 @@ import java.util.concurrent.atomic.AtomicInteger
 class CallService : Service() {
     private val hand = Executors.newSingleThreadExecutor()
     private val jobs = AtomicInteger()
-    private val watch = { show() }
+    private var held = 0L
+    /** While there is work the phone stays awake for it, however long it takes. */
+    private val watch = { show(); val t = android.os.SystemClock.elapsedRealtime(); if (app.bench.busy && t - held > 20 * 60_000L) { held = t; awake.acquire(3 * 3_600_000L) } }
     /** The call itself keeps the phone awake; writing the notes after it, with the screen off, needs this. */
     private val awake by lazy { getSystemService(android.os.PowerManager::class.java).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "baithak:notes").apply { setReferenceCounted(false) } }
 

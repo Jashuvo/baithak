@@ -9,9 +9,11 @@ import com.jubayed.baithak.App
 import com.jubayed.baithak.core.CallNotes
 import com.jubayed.baithak.core.Engine
 import com.jubayed.baithak.core.Fixes
+import com.jubayed.baithak.core.Said
 import com.jubayed.baithak.core.Who
 import com.jubayed.baithak.core.audio.CallAudio
 import com.jubayed.baithak.core.audio.Echo
+import com.jubayed.baithak.core.brain.Kept
 import com.jubayed.baithak.core.brain.LlamaServer
 import com.jubayed.baithak.core.brain.Scribe
 import com.jubayed.baithak.core.speech.Heard
@@ -35,7 +37,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Where calls are turned into notes: one thing at a time, on one thread, always taking up whatever is waiting in
- * the database. So nothing is lost when the app is stopped: the next start finds the same work and goes on.
+ * the database. So nothing is lost when the app is stopped: the next start finds the same work and goes on where it
+ * was. And whatever goes wrong with a call, it ends with something its owner can read, and the next one gets its turn.
  */
 class Bench(private val app: App) {
     val models by lazy { Models(app) }
@@ -52,14 +55,22 @@ class Bench(private val app: App) {
     private val later = HashSet<Long>()
 
     /** What it is doing, for whoever looks: which call, and how far. */
-    data class Doing(val call: Long, val what: What, val share: Float)
+    data class Doing(val call: Long, val what: What, val share: Float, /** How many minutes it will take from here, as far as that can be told. */ val left: Int? = null)
     enum class What { WORDS, VOICES, NOTES }
     @Volatile var doing: Doing? = null; private set
+    private var began = 0L; private var first = 0f
+    /** Says how far it is, and reckons from the pace so far how long the rest will take. */
+    private fun at(call: Long, what: What, share: Float) {
+        val now = android.os.SystemClock.elapsedRealtime(); val d = doing; if (d == null || d.call != call || d.what != what || share < d.share) { began = now; first = share }
+        val done = share - first; val took = now - began; doing = Doing(call, what, share, if (done < .04f || took < 20_000) null else ((took / done * (1 - share)) / 60_000).toInt() + 1); App.changed()
+    }
+    /** What a call that is half done needs to go on: the voices as far as they were sorted, and what the model has said. */
+    private fun half(call: Long) = File(app.filesDir, "half/$call")
     val busy get() = doing != null
     private var idle: List<() -> Unit> = emptyList()
 
     /** Looks for work. Cheap when there is none. */
-    fun wake() { hand.execute { runCatching { while (!urgent && step()) Unit }.onFailure { Log.e("Baithak", "bench", it); doing = null }; doing = null; if (!Live.on && !urgent && !models.busy) slim(); App.changed(); tidyUp?.cancel(false); tidyUp = hand.schedule({ close() }, 45, TimeUnit.SECONDS); val i = synchronized(this) { idle.also { idle = emptyList() } }; i.forEach { it() } } }
+    fun wake() { hand.execute { if (app.store.waiting() > 0) WorkJob.plan(app); runCatching { while (!urgent && step()) Unit }.onFailure { Log.e("Baithak", "bench", it); doing = null }; doing = null; if (app.store.waiting() == 0) WorkJob.over(app); if (!Live.on && !urgent && !models.busy) slim(); App.changed(); tidyUp?.cancel(false); tidyUp = hand.schedule({ close() }, 45, TimeUnit.SECONDS); val i = synchronized(this) { idle.also { idle = emptyList() } }; i.forEach { it() } } }
     /** The speech model of an earlier version is packed smaller when there is nothing else to do. It is closed for that: both would not fit beside it. */
     private fun slim() { if (!SpeechModel.BEST.canSlim(models.root)) return; close(); models.slim { if (urgent || Live.on) throw CancellationException() } }
     /** Calls [then] once everything that is waiting now has been done. */
@@ -74,14 +85,39 @@ class Bench(private val app: App) {
             if (c.stage == Stage.LIVE && !live) continue
             if (c.stage != Stage.NOTES) {
                 val row = s.nextWordless(c.id)
-                if (row != null) { if (words(c, row)) return true; continue }
+                if (row != null) {
+                    if (passed[c.id] == passing(c)) continue
+                    if (try { words(c, row).also { if (it) stumbles.clear() } } catch (e: CancellationException) { throw e } catch (e: Throwable) { stumbled(c, row, e); true }) return true
+                    continue
+                }
                 if (c.stage == Stage.LIVE) continue
                 app.pace.written(); s.stage(c.id, Stage.NOTES); return true
             }
             if (c.id in later) { if (Live.on) continue; later -= c.id }
-            notes(c); return true
+            try { notes(c) } catch (e: CancellationException) { throw e } catch (e: Throwable) { failed(c, e) }
+            return true
         }
         return false
+    }
+
+    /** Stretches that could not be written down, one after the other, and how often each was tried; and calls that are left alone until something changes. */
+    private val stumbles = LinkedHashMap<Long, Int>(); private val passed = HashMap<Long, String>()
+    private fun passing(c: Call) = "${c.stage} ${app.prefs.speech}"
+
+    /**
+     * Writing down a stretch went wrong in a way that nobody thought of. It gets a second try with the model opened anew. Then it is left out, and
+     * the rest of the call goes on. If the model does not even open, or fails three stretches in a row, the call says so and holds up no other.
+     */
+    private fun stumbled(c: Call, row: Row, e: Throwable) {
+        Log.e("Baithak", "words of call ${c.id}", e); app.pace.trouble(e); val open = recognizer != null; close(); val n = (stumbles[row.id] ?: 0) + 1; stumbles[row.id] = n; if (n < 2) return
+        if (open && stumbles.size < 3) app.store.words(row.id, "") else { stumbles.clear(); passed[c.id] = passing(c); if (c.stage == Stage.WORDS) app.store.stage(c.id, c.stage, NO_WORDS) }
+    }
+
+    /** Something went wrong that nobody thought of. The call keeps its words, says so, and can be tried again; the others go on. */
+    private fun failed(c: Call, e: Throwable) {
+        Log.e("Baithak", "notes of call ${c.id}", e); app.pace.trouble(e); brain?.close(); brain = null; fuller = false
+        val s = app.store; runCatching { if (s.notes(c.id) == null) s.notes(c.id, CallNotes(app.getString(com.jubayed.baithak.R.string.title_bare, Said.day(c.day, null)), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())) }.onFailure { Log.e("Baithak", "not even that", it) }
+        s.stage(c.id, Stage.READY, FAILED)
     }
 
     /** Little battery and no charger: the words can wait until the call is over. */
@@ -92,14 +128,14 @@ class Bench(private val app: App) {
         val m = app.prefs.speech?.takeIf(models::has) ?: SpeechModel.entries.firstOrNull(models::has)
         if (m == null) { if (c.stage != Stage.LIVE && c.trouble != NO_MODEL) app.store.stage(c.id, c.stage, NO_MODEL); return false }
         val raw = app.store.raw(c.id); if (!raw.exists()) { app.store.words(row.id, ""); return true }
-        val total = maxOf(1L, c.ms); doing = Doing(c.id, What.WORDS, (row.from.toFloat() / total).coerceIn(0f, 1f)); App.changed()
+        val total = maxOf(1L, c.ms); at(c.id, What.WORDS, (row.from.toFloat() / total).coerceIn(0f, 1f))
         val terms = app.store.terms(); val key = m.id + terms.hashCode()
         if (opened != key) { recognizer?.close(); recognizer = null; recognizer = m.open(models.root, THREADS, terms.take(40), if (m == SpeechModel.BOTH) Sherpa.BANGLA else null); opened = key }
         val sound = CallAudio(raw).use { it.read(row.who, row.from * 16, row.to * 16) }
         val t = android.os.SystemClock.elapsedRealtime(); val said = try { recognizer!!.words(sound).also { if (!Live.on) app.pace.wrote(row.to - row.from, android.os.SystemClock.elapsedRealtime() - t) } } catch (e: Exception) { Log.w("Baithak", "words: $e"); Heard.NOTHING }
         // Spelt the way the owner spells it; every word keeps the moment it was said.
-        val put = known(terms).on(Fixes(app.store.fixes()).on(said.text)); val length = (row.to - row.from).toInt()
-        app.store.words(row.id, put, WordTimes.write(if (put == said.text) said.starts else WordTimes.fit(WordTimes.split(said.text), said.starts, put, length))); return true
+        val put = runCatching { known(terms).on(Fixes(app.store.fixes()).on(said.text)) }.getOrElse { app.pace.trouble(it); said.text }; val length = (row.to - row.from).toInt()
+        app.store.words(row.id, put, runCatching { WordTimes.write(if (put == said.text) said.starts else WordTimes.fit(WordTimes.split(said.text), said.starts, put, length)) }.getOrNull()); return true
     }
 
     private var spelling: Pair<List<String>, Known>? = null
@@ -113,19 +149,22 @@ class Bench(private val app: App) {
         val s = app.store; val raw = s.raw(c.id)
         if (c.voices > 0 || !app.prefs.apart || !raw.exists() || !VoiceModels.pack.isIn(models.root)) return
         val rows = s.rows(c.id).filter { it.who == Who.THEM && !it.text.isNullOrBlank() }; val talk = rows.sumOf { it.to - it.from }; if (talk < 6_000) return
-        doing = Doing(c.id, What.VOICES, 0f); App.changed(); cancel = false
+        // A phone that stopped the app twice over this would do it a third time: the notes matter more than the names.
+        val key = "voices:${c.id}"; val turns = File(half(c.id), "turns"); if (app.prefs.tries(key) >= 2 && !turns.exists() || app.prefs.tries(key) >= 4) { s.voices(c.id, 1); app.prefs.tries(key, 0); return }
+        app.prefs.tries(key, app.prefs.tries(key) + 1); at(c.id, What.VOICES, 0f); cancel = false
         recognizer?.close(); recognizer = null; opened = ""
         val there = s.inIt(c.id); val two = !c.flat && !c.group && c.name != null; val least = if (two) maxOf(15_000L, talk / 12) else 2_500L
         try {
-            val turns = CallAudio(raw).use { a -> val even = com.jubayed.baithak.core.audio.Evened(a.frames, { x, y -> a.read(Who.THEM, x, y) }) { !cancel }; VoiceModels.sort(models.root, THREADS, a.frames, rows.map { it.from to it.to }, least, even::read, most = there.size.takeIf { it > 0 } ?: Int.MAX_VALUE) { p -> doing = Doing(c.id, What.VOICES, p); App.changed(); !cancel } } ?: return
-            val by = ByVoice(turns); val n = by.voices.size
+            val sorted = CallAudio(raw).use { a -> val even = com.jubayed.baithak.core.audio.Evened(a.frames, { x, y -> a.read(Who.THEM, x, y) }) { !cancel }; VoiceModels.sort(models.root, THREADS, a.frames, rows.map { it.from to it.to }, least, even::read, most = there.size.takeIf { it > 0 } ?: Int.MAX_VALUE, kept = turns) { p -> at(c.id, What.VOICES, p); !cancel } } ?: return Unit.also { app.prefs.tries(key, 0) }
+            val by = ByVoice(sorted); val n = by.voices.size
             if (n > 1) { for (r in rows) s.cut(c.id, r, by.cut(r.from, r.to, r.text!!, WordTimes.read(r.starts)), first = 1); if (c.flat) s.flat(c.id, false) }
             s.voices(c.id, maxOf(1, n))
             if (n > 1) { s.forgetGuesses(c.id); WhoIsWho.guess(s.transcript(c.id), s.call(c.id)!!.people).forEach { (v, name) -> s.call(c.id, v, spell(name, there), sure = false) }; last(c.id, n, there) }
         } catch (e: Throwable) {
             // The call is not lost over this: it has its words, and "the others" stay one.
-            Log.w("Baithak", "voices of call ${c.id}: $e"); if (e is VirtualMachineError && e !is OutOfMemoryError) throw e; s.voices(c.id, 1)
+            Log.w("Baithak", "voices of call ${c.id}: $e"); app.pace.trouble(e); s.voices(c.id, 1)
         }
+        app.prefs.tries(key, 0)
     }
     /** Everyone who was there has a voice but one, and one voice has no name: that is who it is, most likely. */
     private fun last(call: Long, n: Int, there: List<String>) { if (there.size != n) return; val named = app.store.call(call)?.people ?: return; val open = (1..n).filter { named[it] == null }; val left = there.filter { t -> named.values.none { it.equals(t, true) } }; if (open.size == 1 && left.size == 1) app.store.call(call, open[0], left[0], sure = false) }
@@ -137,7 +176,7 @@ class Bench(private val app: App) {
         hand.execute {
             val s = app.store; val raw = s.raw(call)
             try {
-                unpack(call)
+                unpack(call); half(call).deleteRecursively()
                 s.voices(call, 0); s.stage(call, Stage.NOTES)
             } catch (e: Exception) { Log.w("Baithak", "voices again: $e") }
         }
@@ -167,23 +206,37 @@ class Bench(private val app: App) {
     fun fullerNow(most: Int = 6) { hand.execute { val s = app.store; val by = models.brain?.name?.removeSuffix(".gguf") ?: return@execute; s.calls("stage='READY' AND began>?", System.currentTimeMillis() - 30L * 86_400_000).take(most).filter { c -> s.notes(c.id)?.let { it.by != by } == true }.forEach { s.stage(it.id, Stage.NOTES) } }; wake() }
 
     private fun notes(call: Call) {
-        echoes(call); voices(call); val c = app.store.call(call.id) ?: return
-        val s = app.store; doing = Doing(c.id, What.NOTES, 0f); App.changed(); cancel = false
+        echoes(call); voices(call); if (urgent) return; val c = app.store.call(call.id) ?: return
+        val s = app.store; if (doing?.let { it.call == c.id && it.what == What.NOTES } != true) at(c.id, What.NOTES, 0f); cancel = false
         val said = s.transcript(c.id); s.lanes(c.id, lanes(s.rows(c.id), c.ms))
         if (said.sumOf { it.text.length } < 12) { s.stage(c.id, Stage.EMPTY); s.raw(c.id).let { if (it.exists()) { Sound.pack(it, s.sound(c.id)); it.delete() } }; return }
         val jots = s.jots(c.id).lines().map(String::trim).filter(String::isNotEmpty)
-        val draft = Engine(c.info).notes(said, s.marks(c.id), jots)
-        val f = models.brain?.takeIf { app.prefs.fuller }; var best = draft
+        val draft = rules(c, said, jots)
+        val f = models.brain?.takeIf { app.prefs.fuller }; var best = draft; var stopped = false; var sofar: CallNotes? = null; val key = "brain:${c.id}"
         if (f != null) {
-            // The rules' notes can be read at once; the fuller ones take their place when they are done.
-            if (c.title == null) { s.notes(c.id, draft); s.stage(c.id, Stage.NOTES) }; if (Live.on) { later += c.id; return }
-            fuller = true; try { think(c, f) { b -> Scribe(b, c.info, said, draft, jots).write(f.name.removeSuffix(".gguf")) { p -> look(p); doing = Doing(c.id, What.NOTES, p); App.changed(); !cancel && !Live.on } }?.let { best = it } } finally { fuller = false }
-            if (Live.on && !best.told) { later += c.id; return }
+            if (Live.on) { later += c.id; return }
+            // Stopped again and again without getting any further: this phone has no room for the model just now.
+            val name = f.name.removeSuffix(".gguf"); fun further() { val far = Kept(NoBrain, half(c.id), name).count; if (far > app.prefs.tries("$key:far")) { app.prefs.tries(key, 0); app.prefs.tries("$key:far", far) } }
+            while (true) {
+                further(); stopped = app.prefs.tries(key) >= 3; if (stopped) break
+                app.prefs.tries(key, app.prefs.tries(key) + 1)
+                var got: CallNotes? = null; fuller = true; try { got = think(c, f) { b -> Scribe(Kept(b, half(c.id), name), c.info, said, draft, jots).write(name, soon = { n -> sofar = n; if (c.title == null) s.sofar(c.id, n) }) { p -> look(p); at(c.id, What.NOTES, p); !cancel && !urgent && !Live.on } } } finally { fuller = false }
+                // The model's program was stopped, not this app: what it has answered is kept, so it is started again for the rest.
+                if (got == null) { Thread.sleep(3_000); continue }; best = got
+                if (Live.on && !best.told) { app.prefs.tries(key, 0); later += c.id; return }; if (cancel && !best.told) { app.prefs.tries(key, 0); return }
+                break
+            }
+            // The topics it did find are worth more than none, and "Try again" goes on from there.
+            if (stopped) sofar?.let { best = draft.copy(topics = it.topics, chapters = it.chapters) }
+            app.prefs.tries(key, 0); app.prefs.tries("$key:far", 0)
         }
-        s.notes(c.id, best)
+        s.notes(c.id, best); if (!stopped) half(c.id).deleteRecursively(); if (stopped && said.size > 12) s.stage(c.id, Stage.READY, NO_ROOM)
         val raw = s.raw(c.id); if (raw.exists()) { if (app.prefs.keepDays == 0 || Sound.pack(raw, s.sound(c.id))) raw.delete() }
         CallService.ready(app, c.id)
     }
+
+    /** The notes that need no model, in a second or two. */
+    internal var rules: (Call, List<com.jubayed.baithak.core.Utterance>, List<String>) -> CallNotes = { c, said, jots -> Engine(c.info).notes(said, app.store.marks(c.id), jots) }
 
     /** Runs the owner's language model, if there is room for it. The speech model steps aside first. */
     private fun think(c: Call, file: File, work: (LlamaServer) -> CallNotes): CallNotes? {
@@ -193,7 +246,7 @@ class Bench(private val app: App) {
             val b = brain ?: LlamaServer(program, dir, file, File(app.cacheDir, "brain.sock"), THREADS, 6_144, { wire(it) }).also { brain = it }
             val t = android.os.SystemClock.elapsedRealtime(); var seen = false; look = { p -> if (!seen && p > .25f) { seen = true; app.pace.add(com.jubayed.baithak.data.Pace.Of.BRAIN, app.pace.memory(b.pid)) } }
             work(b).also { if (it.told) app.pace.add(com.jubayed.baithak.data.Pace.Of.TOLD, ((android.os.SystemClock.elapsedRealtime() - t) / 1000).toInt()) }
-        } catch (e: Exception) { Log.w("Baithak", "the language model gave up on call ${c.id}: $e"); brain?.close(); brain = null; null }
+        } catch (e: Exception) { Log.w("Baithak", "the language model gave up on call ${c.id}: $e"); app.pace.trouble(e); brain?.close(); brain = null; null }
     }
 
     /** Sees the model at work, once in every call, to know what it takes. */
@@ -213,8 +266,8 @@ class Bench(private val app: App) {
             val s = app.store
             try {
                 if (unpack(call)) CallAudio(s.raw(call)).use { a ->
-                    val spans = ArrayList<com.jubayed.baithak.core.audio.Span>(); cancel = false; doing = Doing(call, What.WORDS, 0f); App.changed()
-                    if (com.jubayed.baithak.core.audio.CallListener.again(a, models.meter(Listening.NEAR), models.meter(), { p -> doing = Doing(call, What.WORDS, p * .2f); if ((p * 100).toInt() % 5 == 0) App.changed(); !cancel }, spans::add) && spans.isNotEmpty()) s.heardAgain(call, spans.sortedBy { it.from })
+                    val spans = ArrayList<com.jubayed.baithak.core.audio.Span>(); cancel = false; at(call, What.WORDS, 0f)
+                    if (com.jubayed.baithak.core.audio.CallListener.again(a, models.meter(Listening.NEAR), models.meter(), { p -> at(call, What.WORDS, p * .2f); !cancel }, spans::add) && spans.isNotEmpty()) s.heardAgain(call, spans.sortedBy { it.from })
                 }
             } catch (e: Exception) { Log.w("Baithak", "hearing call $call again: $e") }
         }
@@ -231,8 +284,16 @@ class Bench(private val app: App) {
         app.store.calls("stage IN ('READY','EMPTY') AND began<?", limit).forEach { app.store.sound(it.id).delete(); app.store.raw(it.id).delete() }
     }
 
+    private object NoBrain : com.jubayed.baithak.core.brain.Brain { override val context = 0; override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, onText: (String) -> Boolean) = ""; override fun count(text: String) = 0; override fun close() = Unit }
+
     companion object {
         const val NO_MODEL = "model"
+        /** The speech model is there and does not work on this call. It is tried again when the app is opened, or when another model is chosen. */
+        const val NO_WORDS = "words"
+        /** The notes went wrong, and the owner can have them tried again. */
+        const val FAILED = "failed"
+        /** The language model was there, but this phone stopped it: the rules' notes stand in. */
+        const val NO_ROOM = "room"
         /** Behind whatever is on the screen, but not in Android's background group, which on many phones means the two slowest cores. */
         private const val PACE = Process.THREAD_PRIORITY_DEFAULT + 6 * Process.THREAD_PRIORITY_LESS_FAVORABLE
         private val THREADS = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
