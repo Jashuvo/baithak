@@ -150,7 +150,7 @@ internal class Written {
                         // What stands before the first step only names what is to come.
                         s == null -> if (listed && !row) Unit
                         row -> if (c.size > 1 && c[0].isNotEmpty() && c[1].isNotEmpty()) w.troubles += c[0] to c[1]
-                        l.startsWith(">") || l.startsWith("!") || Regex("^\\**(?:note|warning|important|watch out)\\**:", RegexOption.IGNORE_CASE).containsMatchIn(t) -> { val m = t.trimStart('>', '!', ' ').replace(Regex("^\\**(?:note|warning|important|watch out)\\**:?\\** *", RegexOption.IGNORE_CASE), "").capital(); s.mind += m; s.does.lastOrNull { !it.startsWith(UNDER) }?.let { s.at[m] = it } }
+                        t.startsWith(">") || l.startsWith(">") || l.startsWith("!") || Regex("^\\**(?:note|warning|important|watch out)\\**:", RegexOption.IGNORE_CASE).containsMatchIn(t) -> { val m = t.trimStart('>', '!', ' ').replace(Regex("^\\**(?:note|warning|important|watch out)\\**:?\\** *", RegexOption.IGNORE_CASE), "").capital(); s.mind += m; s.does.lastOrNull { !it.startsWith(UNDER) }?.let { s.at[m] = it } }
                         listed && deep >= 2 && s.does.isNotEmpty() && !Regex("^\\d").containsMatchIn(l) -> s.does += UNDER + t
                         else -> s.does += t } }
                     Part.TROUBLES -> if (row) { if (c.size > 1 && c[0].isNotEmpty() && c[1].isNotEmpty()) w.troubles += c[0].replace("**", "") to c[1] } else Regex("^\\**([^:|]{4,120}?)\\**:\\**\\s+(.+)$").find(t)?.let { m -> w.troubles += m.groupValues[1].trim() to m.groupValues[2].trim() }

@@ -29,23 +29,27 @@ class MainActivity : Activity() {
     private val watch = { waiting(); stage.refresh() }
 
     override fun onCreate(old: Bundle?) {
-        super.onCreate(old); window.setDecorFitsSystemWindows(false)
+        began = SystemClock.uptimeMillis(); super.onCreate(old); window.setDecorFitsSystemWindows(false); quick()
         stage = Stage(this); setContentView(stage)
         val were = old?.getStringArrayList("pages")
         if (were.isNullOrEmpty()) stage.open(Home(this)) else were.mapNotNull(::page).ifEmpty { listOf(Home(this)) }.forEach { stage.open(it, still = true) }
-        if (old == null) take(intent); cold = old == null && SystemClock.uptimeMillis() - app.born < 1_500; smooth()
+        if (old == null) take(intent); opened = old == null; cold = opened && began - app.born < 1_500; smooth()
         // Whatever an earlier run left undone is taken up again.
         Desk.read({ app.store.sweep(); app.store.calls("stage NOT IN ('READY','EMPTY')").isNotEmpty() }) { if (it || app.prefs.welcomed) CallService.start(this, CallService.OVER) }
         app.helper.look(start = true); com.jubayed.baithak.work.Morning.plan(this)
     }
+    /** The screen may show as many pictures a second as it can: some makers keep apps they don't know at half of that. Nothing is drawn while nothing moves. */
+    private fun quick() = runCatching { val d = display ?: return@runCatching; val now = d.mode; val best = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate } ?: return@runCatching; if (!Glass.saves(this) && best.refreshRate > 61) window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId } }
     override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putStringArrayList("pages", ArrayList(stage.pages.mapNotNull { it.address })) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); take(i) }
     override fun onStart() { super.onStart(); com.jubayed.baithak.work.WorkJob.resume(this); App.watch(watch); stage.refresh(); stage.top.shown() }
-    /** Opened by a tap, and not only brought back. */
-    private var cold = false
+    /** Opened by a tap, and not only brought back; [cold] when there was nothing of the app in memory. */
+    private var opened = false; private var cold = false; private var began = 0L
     /** The first page has something on it: how long that took since the tap. */
-    fun arrived() { if (!cold) return; cold = false; if (!stage.isHardwareAccelerated) return
-        stage.viewTreeObserver.registerFrameCommitCallback { val t = SystemClock.uptimeMillis() - if (Build.VERSION.SDK_INT >= 33) android.os.Process.getStartRequestedUptimeMillis() else android.os.Process.getStartUptimeMillis(); if (t in 30..9_999) app.pace.add(Pace.Of.OPEN, t.toInt()) }; stage.postDelayed({ Desk.does { if (!app.bench.busy && !Live.on) app.pace.add(Pace.Of.REST, app.pace.memory()) } }, 4_000) }
+    fun arrived() { if (!opened) return; opened = false; if (!stage.isHardwareAccelerated) return
+        // What Android needs to bring up an app that is still in memory, before this page is made, is not in it: it tells nobody.
+        val from = if (!cold) began else if (Build.VERSION.SDK_INT >= 33) android.os.Process.getStartRequestedUptimeMillis() else android.os.Process.getStartUptimeMillis()
+        stage.viewTreeObserver.registerFrameCommitCallback { val t = SystemClock.uptimeMillis() - from; if (t in 30..9_999) app.pace.add(Pace.Of.OPEN, t.toInt()) }; stage.postDelayed({ Desk.does { if (!app.bench.busy && !Live.on) app.pace.add(Pace.Of.REST, app.pace.memory()) } }, 4_000) }
     /** Counts the pictures that came too late, from what Android measures anyway. */
     private fun smooth() { if (Build.VERSION.SDK_INT < 31) return; window.addOnFrameMetricsAvailableListener({ _, m, _ -> if (m.getMetric(android.view.FrameMetrics.FIRST_DRAW_FRAME) == 0L) { val t = m.getMetric(android.view.FrameMetrics.TOTAL_DURATION); app.pace.frame(t / 1e6f, t <= m.getMetric(android.view.FrameMetrics.DEADLINE)) } }, App.main) }
     override fun onStop() { app.pace.keepFrames(); App.unwatch(watch); stage.top.hidden(); super.onStop() }

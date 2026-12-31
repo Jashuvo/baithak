@@ -92,7 +92,7 @@ class Stage(private val act: MainActivity) : FrameLayout(act) {
     var edges = Edges(); private set
 
     init {
-        setBackgroundColor(look.ground); clipChildren = false
+        setBackgroundColor(0xff000000.toInt()); clipChildren = false
         setOnApplyWindowInsetsListener { _, i -> val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()); bars = b; if (!moving) take(b, i.getInsets(WindowInsets.Type.ime()).bottom); WindowInsets.CONSUMED }
         setWindowInsetsAnimationCallback(object : WindowInsetsAnimation.Callback(DISPATCH_MODE_STOP) {
             // The keyboard and what stands on it move as one.
@@ -131,10 +131,19 @@ class Stage(private val act: MainActivity) : FrameLayout(act) {
             f.alpha = (inn / .16f).coerceIn(0f, 1f)
         } else { f.l = 0f; f.r = w; f.b = h; f.round = px(28) * minOf(1f, x * 6f); f.translationX = w * x; f.translationY = 0f }
         f.clipToOutline = x > 0f; f.invalidateOutline()
-        levels.getOrNull(levels.indexOf(l) - 1)?.leaf?.let { u -> val inn = 1 - x; if (l.from == null) u.translationX = -w * .22f * inn; u.foreground = veil; veil.alpha = (inn * if (look === Look.of(act) && act.isNight) 130f else 60f).toInt() }
+        levels.getOrNull(levels.indexOf(l) - 1)?.leaf?.let { u -> val inn = 1 - x; if (l.from == null) u.translationX = -w * .16f * inn; val deep = if (l.from == null) .06f else .045f; u.scaleX = 1 - deep * inn; u.scaleY = 1 - deep * inn; u.l = 0f; u.r = w; u.b = h; u.round = px(34) * minOf(1f, inn * 5f); u.clipToOutline = inn > .001f; u.invalidateOutline(); u.foreground = veil; veil.alpha = (inn * if (look === Look.of(act) && act.isNight) 130f else 60f).toInt() }
     }
     /** At rest: only the page on top is drawn at all. */
     private fun settle() { levels.forEachIndexed { i, l -> val t = i == levels.size - 1; if (t) { l.leaf.visibility = VISIBLE; l.leaf.translationX = 0f; l.leaf.scaleX = 1f; l.leaf.scaleY = 1f; l.leaf.foreground = null; l.leaf.clipToOutline = false; l.leaf.background = null } else if (!levels[i + 1].waits) { l.leaf.visibility = INVISIBLE; l.leaf.foreground = null }; l.leaf.still = !t }; levels.lastOrNull()?.page?.let(act::bars) }
+
+    /** How far the page has stepped back behind each sheet that lies over it. */
+    private val behind = HashMap<Sheet, Float>(); private var fog = -1
+    /** The page behind a sheet goes back a little and out of focus: what matters now is in front. */
+    internal fun recede(s: Sheet, share: Float) {
+        if (share <= 0f) behind.remove(s) else behind[s] = share; val t = (behind.values.maxOrNull() ?: 0f).coerceIn(0f, 1f); val f = levels.lastOrNull()?.leaf ?: return; val k = 1 - .05f * t
+        f.scaleX = k; f.scaleY = k; f.l = 0f; f.r = width.toFloat(); f.b = height.toFloat(); f.round = px(34) * minOf(1f, t * 4f); f.clipToOutline = t > .001f; f.invalidateOutline()
+        val b = if (t <= 0f || Glass.saves(context)) 0 else (t * 6).toInt(); if (b != fog) { fog = b; f.setRenderEffect(if (b == 0) null else px(b * 1.6f).let { android.graphics.RenderEffect.createBlurEffect(it, it, android.graphics.Shader.TileMode.CLAMP) }); f.setLayerType(if (b == 0) LAYER_TYPE_NONE else LAYER_TYPE_HARDWARE, null) }
+    }
 
     // Going back
 

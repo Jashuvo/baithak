@@ -44,7 +44,7 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
     /** The one person whose part is shown, or -1 for everybody. */
     private var only = -1
     private lateinit var flow: Flow; private lateinit var bar: FrameLayout; private lateinit var plain: LinearLayout; private lateinit var slim: LinearLayout; private lateinit var small: TextView; private lateinit var sides: Pills; private lateinit var lens: View; private lateinit var seekBar: LinearLayout; private lateinit var field: EditText; private lateinit var count: TextView
-    private lateinit var dock: LinearLayout; private lateinit var play: ImageView; private lateinit var ribbon: Ribbon; private lateinit var clock: TextView; private lateinit var rest: TextView; private lateinit var part: TextView; private lateinit var pace: TextView; private lateinit var now: TextView
+    private lateinit var dock: Raft; private lateinit var play: ImageView; private lateinit var ribbon: Ribbon; private lateinit var clock: TextView; private lateinit var rest: TextView; private lateinit var part: TextView; private lateinit var pace: TextView; private lateinit var now: TextView
     private var crown: Crown? = null; private val barGround = android.graphics.drawable.GradientDrawable()
     /** The call's own colour is light by day and by night, so what stands on it is always black. */
     override val darkTop get() = false
@@ -54,11 +54,11 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
     private val player = Player(app, app.store.sound(cid)) { act.runOnUiThread { sound() } }.apply { held = { stage.say(s(R.string.play_busy)) } }
 
     /** All that the page shows, read in one go. */
-    private class Read(val call: Call, val notes: CallNotes?, val jobs: List<Job>, val before: List<Job>, val rows: List<Row>, val lanes: ByteArray?, val marks: List<Long>, val jots: String, val stage: String?, val share: Float?, val sound: Boolean, val others: Int, val inIt: List<String>)
+    private class Read(val call: Call, val notes: CallNotes?, val jobs: List<Job>, val before: List<Job>, val rows: List<Row>, val lanes: ByteArray?, val marks: List<Long>, val jots: String, val stage: String?, val anew: String?, val by: String?, val share: Float?, val sound: Boolean, val others: Int, val inIt: List<String>)
     private var r: Read? = null
     private val rows get() = r?.rows ?: emptyList()
 
-    override fun build(): View = act.box {
+    override fun build(): View = Glass(act).apply {
         flow = lay(Flow(act)); flow.moved = { lift() }; flow.taken = { if (player.playing) { follows = false; beside() } }
         val ink = Look.INK
         bar = lay(act.box { background = barGround
@@ -71,9 +71,9 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
             }, FILL, FIT)
         }, FILL, FIT)
         now = lay(act.words(s(R.string.play_follow), Type.LABEL, look.ground).apply { gravity = Gravity.CENTER; minHeight = dp(44); pad(18, 0); press(round(look.ink, px(15)), 15, look.ground, give = .04f); here = false; tap("Button") { follows = true; beside(); lit = -1L; sound() } }, FIT, 44, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-        dock = lay(act.line(20, 12, 10, 12) {
-            background = android.graphics.drawable.LayerDrawable(arrayOf(android.graphics.drawable.ColorDrawable(look.hair), android.graphics.drawable.ColorDrawable(look.ground))).apply { setLayerInsetTop(1, maxOf(1, dp(.8f))) }; isClickable = true
-            play = put(act.icon(R.drawable.ic_play, R.string.play, look.ground) { it.tick(); if (!player.playing) follows = true; player.toggle() }.apply { press(round(look.ink, px(18)), 18, look.ground, give = .06f) }, 52, 52, r = 16)
+        dock = lay(Raft(act).apply {
+            pad(12, 10, 8, 10)
+            play = put(act.icon(R.drawable.ic_play, R.string.play, look.ground) { it.tick(); if (!player.playing) follows = true; player.toggle() }.apply { press(round(look.ink, px(18)), 18, look.ground, give = .08f) }, 52, 52, r = 14)
             put(act.column { ribbon = put(Ribbon(act).apply { seek = { v, done -> val to = (v * (r?.call?.ms ?: 0)).toLong(); at = to; time(to); if (done) { if (player.playing) { follows = true; player.play(to) } else { player.seek(to); place(to) } } } }, FILL)
                 put(act.line { clock = put(act.words("", Type.TINY, look.soft)); part = put(act.words("", Type.TINY, look.soft, 1).apply { gravity = Gravity.CENTER; typeface = Letters.of(context, 600) }, 0, FIT, 1f, l = 8, r = 8); rest = put(act.words("", Type.TINY, look.soft)) }, FILL, t = 5) }, 0, FIT, 1f, r = 2)
             pace = put(act.words("1×", Type.LABEL).apply { gravity = Gravity.CENTER; minWidth = dp(50); minHeight = dp(48); press(null, 16, give = .06f); contentDescription = s(R.string.play_speed); tap("Button") { speeds() } })
@@ -81,9 +81,9 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
     }
     private fun View.px(v: Number) = act.px(v)
     private var edge = Edges()
-    override fun edges(e: Edges) { edge = e; bar.setPadding(e.left, e.top, e.right, dp(4)); flow.stickAt = e.top + dp(60); val wide = maxOf(0, (stage.width - dp(680)) / 2); dock.setPadding(e.left + dp(20) + wide, dp(12), e.right + dp(10) + wide, e.bottom + dp(10)); (now.layoutParams as FrameLayout.LayoutParams).bottomMargin = e.bottom + dp(102); foot() }
+    override fun edges(e: Edges) { edge = e; bar.setPadding(e.left, e.top, e.right, dp(4)); flow.stickAt = e.top + dp(60); val wide = maxOf(0, (stage.width - dp(680)) / 2); val low = maxOf(e.bottom, dp(10)) + dp(6); (dock.layoutParams as FrameLayout.LayoutParams).apply { leftMargin = e.left + dp(12) + wide; rightMargin = e.right + dp(12) + wide; bottomMargin = low }; dock.requestLayout(); (now.layoutParams as FrameLayout.LayoutParams).bottomMargin = low + dp(88); foot() }
     /** With the keyboard up there is no room for the player. */
-    private fun foot() { val on = r?.let { it.sound && it.rows.isNotEmpty() } == true && edge.keys == 0; dock.here = on; flow.setPadding(edge.left, 0, edge.right, if (edge.keys > 0) edge.keys + dp(16) else edge.bottom + dp(if (on) 106 else 32)) }
+    private fun foot() { val on = r?.let { it.sound && it.rows.isNotEmpty() } == true && edge.keys == 0; dock.here = on; flow.setPadding(edge.left, 0, edge.right, if (edge.keys > 0) edge.keys + dp(16) else edge.bottom + dp(if (on) 116 else 32)) }
     /** The block of colour goes up with the list until a bar of it is left, with the name and the two sides on it. */
     private fun lift() {
         val v = crown; val up = flow.gone(); val room = ((v?.height ?: 0) - flow.stickAt).toFloat(); val t = if (room <= 0) 0f else ((up - room + dp(64)) / act.px(48)).coerceIn(0f, 1f); val find = seekBar.here
@@ -105,7 +105,8 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
     override fun refresh() = load({
         val s = app.store; val c = s.call(cid); if (c == null) null else {
             val b = app.bench; val rows = s.rows(cid).filter { !it.text.isNullOrBlank() }; val sound = s.sound(cid).exists(); if (r == null && sound) player.warm()
-            Read(c, if (c.title != null || c.stage == com.jubayed.baithak.data.Stage.NOTES) s.notes(cid) else null, s.tasks(cid), s.before(c), rows, s.lanes(cid), s.marks(cid), s.jots(cid), Tell.stage(act, c, b), b.doing?.takeIf { it.call == cid }?.share, sound, c.name?.let { n -> s.count(n) - 1 } ?: 0, s.inIt(cid))
+            val n = if (c.title != null || c.stage == com.jubayed.baithak.data.Stage.NOTES) s.notes(cid) else null
+            Read(c, n, s.tasks(cid), s.before(c), rows, s.lanes(cid), s.marks(cid), s.jots(cid), Tell.stage(act, c, b), Tell.anew(act, c, b), n?.takeIf { c.title != null }?.let { Tell.by(act, it, b) }, b.doing?.takeIf { it.call == cid }?.share, sound, c.name?.let { n -> s.count(n) - 1 } ?: 0, s.inIt(cid))
         }
     }) { x -> if (x == null) { if (stage.top === this) act.back() } else { val fresh = r == null; r = x; hues = Hue.all(x.call); tone = Hue.of(x.call); if (only > 0 && x.rows.none { it.voice == only }) only = -1; foot(); gaps(x); draw(); if (fresh) begin() } }
     private fun gaps(x: Read) { val g = ArrayList<LongRange>(); var end = 0L; for (w in x.rows) { if (w.from - end > 1_500) g += end + 350..w.from - 250; end = maxOf(end, w.to) }; player.gaps = g }
@@ -123,10 +124,10 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
 
     private fun draw() {
         val x = r ?: return; val c = x.call; val out = ArrayList<Cell>(); val name = Tell.name(act, c); small.say(name); sides.choose(tab)
-        val under = listOf(Tell.up(Said.day(c.day, LocalDate.now())) + ", " + Tell.time(act, c.info.began.toLocalTime()), Said.long(c.ms)).joinToString("  ·  "); val has = x.notes != null || x.rows.isNotEmpty(); val gist = c.gist ?: c.title ?: name
+        val under = listOf(Tell.up(Said.day(c.day, LocalDate.now())) + ", " + Tell.time(act, c.info.began.toLocalTime()), Said.long(c.ms)).joinToString("  ·  "); val has = x.notes != null || x.rows.isNotEmpty(); val gist = c.gist ?: c.title ?: x.notes?.takeIf { it.told }?.title?.takeIf { it.isNotBlank() } ?: name
         out += Cell("top", "top", listOf(gist, name, under, c.app, tone, has, tab, edge.top), make = { Crown(it, listOf(s(R.string.side_notes), s(R.string.side_words))) { i -> from = -1; if (i != tab) turn(i) } }) { v -> v as Crown; crown = v; v.show(edge.top + dp(56), look.dye(tone), c.app, name, under, gist); v.sides.here = has; v.sides.choose(tab); v.gist.tap { rename() }; v.who.tap { if (c.name != null) act.go(PersonPage(act, c.name)) else who(1) }; v.post { lift() } }
         if (Live.again == cid) out += Cell("again", "again", 0, make = { StateCard(it).apply { pad(12, 14, 12, 0) } }) { v -> (v as StateCard).show(s(R.string.again_title), s(R.string.again_text), s(R.string.again_yes)) { CallService.start(act, CallService.YES) } }
-        x.stage?.let { t -> out += stageCell(t, x) }
+        x.stage?.let { t -> out += stageCell(t, x) }; x.anew?.let { t -> out += Cell("anew", "anew", listOf(t, x.share), make = { AnewCard(it) }) { v -> (v as AnewCard).show(t, x.share) } }
         if (c.trouble == Bench.FAILED || c.trouble == Bench.NO_ROOM) out += Cell("ask", "again-notes", c.trouble, make = { AskCard(it).apply { pad(12, 18, 12, 0) } }) { v -> (v as AskCard).show(R.drawable.ic_again, s(R.string.set_brain), s(if (c.trouble == Bench.FAILED) R.string.notes_failed else R.string.notes_room), s(R.string.notes_again)) { again() } }
         if (c.refused) out += Cell("say", "refused", 0, make = { v -> v.line(24, 20, 24, 0) { gravity = Gravity.TOP; put(v.picture(R.drawable.ic_warn, look.soft), 22, 22, r = 12); put(v.words(s(R.string.call_refused, Apps.label(act, c.app ?: "")), Type.SMALL, look.soft), 0, FIT, 1f) } })
         if (tab == 0) notes(out, x) else words(out, x)
@@ -169,7 +170,7 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
             if (all && x.before.isNotEmpty()) { head(out, "h-before", s(R.string.call_before), x.before.size); tasks(out, x.before.take(5), "before", today, true) }
         }
         if (all && (n != null || x.jots.isNotBlank())) { head(out, "h-jots", s(R.string.call_jots)); out += Cell("jots", "jots", x.jots, make = { v -> v.words("", Type.BODY).apply { pad(24, 8, 24, 8); minHeight = dp(48); press() } }) { w -> (w as TextView).say(x.jots.ifBlank { s(R.string.call_jots_add) }); w.setTextColor(if (x.jots.isBlank()) look.soft else look.ink); w.tap { Sheet.type(stage, s(R.string.call_jots), x.jots, s(R.string.live_jot), many = true) { t -> Desk.does { app.store.jots(cid, t) } } } } }
-        if (all && n != null) out += Cell("foot", "foot", 0, make = { v -> v.words(s(R.string.notes_foot), Type.SMALL, look.soft).pad(24, 32, 24, 12) })
+        if (all && n != null) { val by = x.by; if (by != null) out += Cell("by", "by", listOf(by, x.anew != null), make = { ByRow(it) }) { v -> (v as ByRow).show(by, x.anew == null) { Desk.does { again() } } }; out += Cell("foot", "foot", 0, make = { v -> v.words(s(R.string.notes_foot), Type.SMALL, look.soft).pad(24, 14, 24, 12) }) }
         if (n == null && x.stage == null) out += Cell("foot", "none", 0, make = { v -> v.words(s(R.string.stage_empty), Type.BODY, look.soft).pad(24, 28, 24, 8) })
     }
     /** How something is done, as it was shown in the call: a document to work from, so all of it stands open, in the order somebody needs it. */
@@ -218,7 +219,7 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
     private val places = arrayOfNulls<Pair<Any, Int>>(2)
     private fun turn(to: Int, still: Boolean = false) {
         if (to == tab) return; val high = flow.gone() > (crown?.height ?: 0) - flow.stickAt; places[tab] = flow.place(); tab = to; draw(); lift(); if (still || !high) return
-        val p = places[to]?.takeIf { flow.index(it.first) > 0 }; if (p != null) flow.jump(flow.index(p.first), p.second) else flow.jump(1, flow.stickAt + dp(4))
+        val p = places[to]?.takeIf { flow.index(it.first) > 0 }; if (p != null) flow.jump(flow.index(p.first), p.second) else flow.jump(1, flow.stickAt)
     }
 
     /** From a line of the notes to where it was said. The sound waits there; it does not begin by itself. */
@@ -351,6 +352,18 @@ class Crown(c: Context, names: List<String>, turn: (Int) -> Unit) : LinearLayout
 class LeadRow(c: Context) : TextView(c) {
     init { type(Type.LEAD); setTextColor(c.look.ink); press() }
     fun show(s: String, who: String?, first: Boolean) { pad(24, if (first) 24 else 6, 24, 6); text = named(context, who, s) }
+}
+/** How far newer notes are, above the ones that can be read until then. */
+class AnewCard(c: Context) : FrameLayout(c) {
+    private lateinit var text: TextView; private val seam = Seam(c)
+    init { pad(12, 16, 12, 0); lay(c.column(20, 16, 20, 14) { background = round(c.look.card, px(26)); text = put(c.words("", Type.STRONG), FILL); put(seam, FILL, t = 8); put(c.words(c.getString(R.string.anew_text), Type.SMALL, c.look.soft), FILL, t = 6) }, FILL, FIT) }
+    fun show(s: String, share: Float?) { text.say(s); seam.here = share != null; seam.show(share ?: 0f) }
+}
+/** Who wrote these notes and when, with the way to have them written again. */
+class ByRow(c: Context) : LinearLayout(c) {
+    private val text = c.words("", Type.SMALL, c.look.ink); private val again = c.icon(R.drawable.ic_again, R.string.call_again) {}
+    init { gravity = Gravity.CENTER_VERTICAL; pad(24, 34, 16, 0); put(c.tile(R.drawable.ic_spark), r = 14); put(text, 0, FIT, 1f, r = 8); put(again) }
+    fun show(s: String, can: Boolean, does: () -> Unit) { text.say(s); again.visibility = if (can) View.VISIBLE else View.INVISIBLE; again.setOnClickListener { it.tick(); does() } }
 }
 /** One main topic: its name, what came of it, and once it is opened the points, each of which leads to where it was said. */
 class TopicCard(c: Context) : FrameLayout(c) {

@@ -2,6 +2,7 @@ package com.jubayed.baithak.ui
 
 import android.content.Context
 import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -31,7 +32,7 @@ import java.time.temporal.ChronoUnit
 
 /** The first page, in three parts: every call, everything still to do, and everyone the owner talks to. */
 class Home(act: MainActivity, first: Int = 0) : Page(act) {
-    private lateinit var calls: Flow; private lateinit var jobs: Flow; private lateinit var folk: Flow; private lateinit var pager: Pager; private lateinit var bar: LinearLayout; private lateinit var names: List<TextView>; private lateinit var foot: Foot; private lateinit var plus: View; private lateinit var whose: Pills; private lateinit var line: View
+    private lateinit var calls: Flow; private lateinit var jobs: Flow; private lateinit var folk: Flow; private lateinit var pager: Pager; private lateinit var hood: Hood; private lateinit var bar: LinearLayout; private lateinit var names: List<TextView>; private lateinit var dock: Dock; private lateinit var plus: View; private lateinit var whose: Pills; private lateinit var fog: View
     private val lists get() = listOf(calls, jobs, folk)
     val tab get() = if (::pager.isInitialized) pager.at else start
     private val start = first; private var side = 0
@@ -39,41 +40,45 @@ class Home(act: MainActivity, first: Int = 0) : Page(act) {
     private var from: String? = null
     override val address get() = "home:$tab"
 
-    override fun build(): View = act.box {
-        clipChildren = false; calls = Flow(act); jobs = Flow(act); folk = Flow(act); pager = lay(Pager(act, lists) { turned() })
-        bar = lay(act.line(24, 0, 8, 0) {
+    override fun build(): View = Glass(act).apply {
+        calls = Flow(act).apply { rises = true }; jobs = Flow(act); folk = Flow(act); pager = lay(Pager(act, lists) { turned() })
+        // What passes under the bar at the foot fades out below it.
+        fog = lay(View(act).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(look.ground.at(0f), look.ground.at(.82f), look.ground)) }, FILL, 120, Gravity.BOTTOM)
+        hood = lay(Hood(act), FILL, FIT); bar = hood.lay(act.line(24, 0, 8, 0) {
             put(act.box { clipChildren = false; names = listOf(R.string.tab_calls, R.string.tab_todo, R.string.tab_people).map { id -> lay(act.words(s(id), Type.HERO, lines = 1).heading().apply { gravity = Gravity.CENTER_VERTICAL; pivotX = 0f }, FIT, FILL) } }, 0, 60, 1f)
             put(act.icon(R.drawable.ic_search, R.string.search) { act.go(SearchPage(act)) }); put(act.icon(R.drawable.ic_gear, R.string.settings) { act.go(SettingsPage(act)) }, r = 4)
         }, FILL, FIT)
-        line = lay(View(act).apply { setBackgroundColor(look.hair); alpha = 0f }, FILL, 1)
-        foot = lay(Foot(act, listOf(R.drawable.ic_calls to s(R.string.tab_calls), R.drawable.ic_todo to s(R.string.tab_todo), R.drawable.ic_people to s(R.string.tab_people)), start) { i -> if (i == pager.at) lists[i].top() else { foot.tick(); pager.go(i) } }, FILL, FIT, Gravity.BOTTOM)
-        plus = lay(act.icon(R.drawable.ic_add, R.string.add, Look.INK) { add() }.apply { press(round(Look.GOLD, px(21), look.ground, dp(2)), 21, Look.INK, give = .07f); elevation = px(6); outlineAmbientShadowColor = 0x30141416; outlineSpotShadowColor = 0x48141416 }, 60, 60, Gravity.BOTTOM or Gravity.END)
-        pager.leans = { v -> if (!warm && v != 0f) others(); foot.lean(v); lift() }; lists.forEach { it.moved = { lift() } }
+        plus = act.icon(R.drawable.ic_add, R.string.add, Look.INK) { add() }.apply { press(round(Look.GOLD, px(24)), 24, Look.INK, give = .09f); elevation = px(8); outlineAmbientShadowColor = 0x50141416; outlineSpotShadowColor = 0x50141416 }
+        dock = lay(Dock(act, listOf(R.drawable.ic_calls to s(R.string.tab_calls), R.drawable.ic_todo to s(R.string.tab_todo), R.drawable.ic_people to s(R.string.tab_people)), start, plus) { i -> if (i == pager.at) lists[i].top() else { dock.tick(); pager.go(i) } }, FILL, 60, Gravity.BOTTOM)
+        pager.leans = { v -> if (!warm && v != 0f) others(); dock.lean(v); lift() }; lists.forEach { f -> f.moved = { lift() }; f.went = { d -> went(f, d) } }
         whose = Pills(act, listOf(s(R.string.todo_yours), s(R.string.todo_others), s(R.string.tasks_done)), 0) { side = it; refresh() }
         if (start != 0) pager.go(start, still = true); lift()
     }
     fun turn(to: Int) { view; pager.go(to) }
-    private fun turned() { act.catchBack(); lift() }
+    private fun turned() { act.catchBack(); dock.shy(false); far = 0; lift() }
+    /** Down the list the bar draws in; a little way up, and it is back. */
+    private fun went(f: Flow, d: Int) { if (f !== lists[pager.at]) return; far = if (far != 0 && (far < 0) != (d < 0)) d else far + d; if (far < -dp(36) && f.gone() > dp(40)) dock.shy(true) else if (far > dp(14) || f.gone() <= dp(8)) dock.shy(false) }
+    private var far = 0
     /** The large name grows small as the list goes up under it, and the names change places with the parts. */
     private fun lift() {
         val f = lists[pager.at]; val up = f.gone(); val t = if (up <= 0) 0f else (up / px(46)).coerceIn(0f, 1f); val near = pager.place
         names.forEachIndexed { i, v -> val d = kotlin.math.abs(near - i); v.alpha = (1 - d * 1.8f).coerceIn(0f, 1f); v.visibility = if (v.alpha > 0f) View.VISIBLE else View.INVISIBLE; v.translationX = (i - near) * px(40); val k = 1f - .3f * t; v.pivotY = v.height / 2f; v.scaleX = k; v.scaleY = k }
-        bar.setBackgroundColor(look.ground.at(if (up <= 0) 0f else (up / px(16)).coerceIn(0f, 1f))); line.alpha = if (f === jobs) 0f else ((up - px(24)) / px(30)).coerceIn(0f, 1f)
+        hood.plain = f === jobs; hood.show(if (up <= 0) 0f else (up / px(20)).coerceIn(0f, 1f))
         // There is nobody to add by hand: people come from calls.
-        val k = (2 - near).coerceIn(0f, 1f); plus.scaleX = k; plus.scaleY = k; plus.visibility = if (k > .02f) View.VISIBLE else View.INVISIBLE
+        dock.with = (2 - near).coerceIn(0f, 1f)
     }
     private fun px(v: Number) = act.px(v)
 
     override fun edges(e: Edges) {
-        bar.setPadding(e.left + dp(24), e.top + dp(6), e.right + dp(8), 0); (line.layoutParams as FrameLayout.LayoutParams).topMargin = e.top + dp(66); line.requestLayout()
-        foot.setPadding(e.left, 0, e.right, e.bottom); val low = e.bottom + dp(68); for (f in lists) { f.setPadding(e.left, e.top + dp(68), e.right, low + if (f === folk) dp(20) else dp(92)); f.stickAt = e.top + dp(62) }
-        val wide = maxOf(0, (stage.width - dp(680)) / 2); (plus.layoutParams as FrameLayout.LayoutParams).apply { marginEnd = e.right + dp(16) + wide; bottomMargin = low + dp(18) }; plus.requestLayout()
+        bar.setPadding(e.left + dp(24), e.top + dp(6), e.right + dp(8), dp(2))
+        val low = maxOf(e.bottom, dp(10)) + dp(6); (dock.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = low; leftMargin = e.left; rightMargin = e.right }; dock.requestLayout(); (fog.layoutParams as FrameLayout.LayoutParams).height = low + dp(74); fog.requestLayout()
+        for (f in lists) { f.setPadding(e.left, e.top + dp(68), e.right, low + dp(60 + 26)); f.stickAt = e.top + dp(62) }
     }
     override fun back(): Boolean { if (pager.at != 0) { pager.go(0); return true }; if (from != null) { from = null; refresh(); return true }; return false }
 
     /** What to begin with: a call begins by itself. */
     private fun add() { if (pager.at == 1) { newTask(act); return }; Live.call?.let { act.go(LivePage(act)); return }
-        Sheet.show(stage) { title(s(R.string.add)); row(R.drawable.ic_mic, s(R.string.add_mic), s(R.string.add_mic_why)) { act.mic() }; row(R.drawable.ic_file, s(R.string.add_file), s(R.string.add_file_why)) { act.pickSound() }; row(R.drawable.ic_todo, s(R.string.task_new)) { newTask(act) }; gap(6); text(s(R.string.add_calls)) }
+        Sheet.show(stage, plus) { title(s(R.string.add)); row(R.drawable.ic_mic, s(R.string.add_mic), s(R.string.add_mic_why)) { act.mic() }; row(R.drawable.ic_file, s(R.string.add_file), s(R.string.add_file_why)) { act.pickSound() }; row(R.drawable.ic_todo, s(R.string.task_new)) { newTask(act) }; gap(6); text(s(R.string.add_calls)) }
     }
 
     // What is shown
@@ -82,7 +87,7 @@ class Home(act: MainActivity, first: Int = 0) : Page(act) {
     private enum class State { LIVE, FETCH, STOPPED, MODEL, REFUSED, OFF, READY, ASKS, DOING, DOWN, SETUP, NONE, ASKING, AGAIN, BETTER }
     private val calm = setOf(State.READY, State.ASKS, State.NONE, State.DOWN, State.OFF, State.REFUSED, State.LIVE)
     private class Person(val name: String, val calls: Int, val last: Long, val mine: Int, val theirs: Int) { override fun equals(other: Any?) = other is Person && other.name == name && other.calls == calls && other.last == last && other.mine == mine && other.theirs == theirs; override fun hashCode() = name.hashCode() }
-    private class Read(val lines: List<CallLine>, val open: List<Job>, val done: List<Job>, val people: List<Person>, val apps: List<String>, val state: State, val words: String?, val stages: Map<Long, String?>, val live: Call?, /** The topics that are there of the latest call while its notes are being written. */ val sofar: String?)
+    private class Read(val lines: List<CallLine>, val open: List<Job>, val done: List<Job>, val people: List<Person>, val apps: List<String>, val state: State, val words: String?, val stages: Map<Long, String?>, val anew: Map<Long, String>, val live: Call?, /** The topics that are there of the latest call while its notes are being written. */ val sofar: String?)
 
     /** The two other parts are filled a moment after the first one is on the screen, or as soon as a finger goes there. */
     private var warm = false; private var read: Read? = null
@@ -96,21 +101,21 @@ class Home(act: MainActivity, first: Int = 0) : Page(act) {
             h.step == Helper.Step.READY -> if (app.prefs.auto == "ask") State.ASKS else State.READY; h.looking -> State.NONE; h.doing != null -> State.DOING; h.step == Helper.Step.START -> State.DOWN; h.step == Helper.Step.OLD_ANDROID && has -> State.NONE; else -> State.SETUP
         }
         val by = open.groupBy { it.name }; val apps = lines.mapNotNull { it.call.app }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }; apps.forEach { Apps.icon(app, it) }
-        Read(lines, open, app.store.finished(), app.store.people().map { (n, k, at) -> val l = by[n].orEmpty(); Person(n, k, at, l.count { Tell.mine(it.task) }, l.count { !Tell.mine(it.task) }) }, apps, state, if (state == State.DOING) h.doing?.let { s(it) } else if (state == State.DOWN) h.wrong else (m.fetch as? Models.Fetch.Stopped)?.why, lines.associate { it.call.id to Tell.stage(act, it.call, b) }, live, lines.firstOrNull()?.call?.takeIf { it.stage == Come.NOTES && it.title == null }?.let { c -> app.store.notes(c.id)?.topics?.takeIf { it.isNotEmpty() }?.let { l -> s(R.string.stage_sofar, l.joinToString(", ") { it.title }) } })
-    }) { r -> read = r; showCalls(r); if (warm || pager.place != 0f) others() else view.postDelayed({ others() }, 400); val today = LocalDate.now(); foot.count(1, r.open.count { Tell.mine(it.task) && it.task.due != null && it.task.due!!.date <= today }); act.arrived() }
+        Read(lines, open, app.store.finished(), app.store.people().map { (n, k, at) -> val l = by[n].orEmpty(); Person(n, k, at, l.count { Tell.mine(it.task) }, l.count { !Tell.mine(it.task) }) }, apps, state, if (state == State.DOING) h.doing?.let { s(it) } else if (state == State.DOWN) h.wrong else (m.fetch as? Models.Fetch.Stopped)?.why, lines.associate { it.call.id to Tell.stage(act, it.call, b) }, lines.filter { it.call.renewed }.associate { it.call.id to Tell.anew(act, it.call, b)!! }, live, lines.firstOrNull()?.call?.takeIf { it.stage == Come.NOTES && it.title == null }?.let { c -> app.store.notes(c.id)?.topics?.takeIf { it.isNotEmpty() }?.let { l -> s(R.string.stage_sofar, l.joinToString(", ") { it.title }) } })
+    }) { r -> read = r; showCalls(r); if (warm || pager.place != 0f) others() else view.postDelayed({ others() }, 400); val today = LocalDate.now(); dock.count(1, r.open.count { Tell.mine(it.task) && it.task.due != null && it.task.due!!.date <= today }); act.arrived() }
 
     private fun showCalls(r: Read) {
         val today = LocalDate.now(); val out = ArrayList<Cell>(); if (from != null && from !in r.apps) from = null
         val lines = r.lines.filter { it.call.id != r.live?.id && (from == null || it.call.app == from) }; state(r)?.let { out += it }
         if (r.apps.size > 1) out += Cell("apps", "apps", listOf(r.apps, from), make = { Strip(it).apply { pad(0, 8, 0, 4) } }) { v -> apps(v as Strip, r.apps) }
         // The latest call stands first, with what it came to; the others are rows.
-        val top = lines.firstOrNull(); if (top != null) { val stage = r.stages[top.call.id]; out += Cell("latest", "latest", listOf(top, stage, today, r.sofar), make = { HeroCard(it) }) { v -> (v as HeroCard).show(top, stage, r.sofar); v.card.tap { act.go(CallPage(act, top.call.id).apply { paper = look.dye(Hue.of(top.call)) }, v.card) }; v.card.hold { callSheet(act, top.call) } } }
+        val top = lines.firstOrNull(); if (top != null) { val stage = r.stages[top.call.id]; val under = r.anew[top.call.id] ?: r.sofar.takeIf { stage != null }; out += Cell("latest", "latest", listOf(top, stage, today, under), make = { HeroCard(it) }) { v -> (v as HeroCard).show(top, stage, under); v.card.tap { act.go(CallPage(act, top.call.id).apply { paper = look.dye(Hue.of(top.call)) }, v.card) }; v.card.hold { callSheet(act, top.call) } } }
         offer(r)?.let { out += it }
         var month: YearMonth? = null
-        for (l in lines.drop(1)) { val c = l.call; val stage = r.stages[c.id]
+        for (l in lines.drop(1)) { val c = l.call; val stage = r.stages[c.id]; val anew = r.anew[c.id]
             // The last days need no heading: each row says its day. Before that, a month.
             if (ChronoUnit.DAYS.between(c.day, today) > 6) { val m = YearMonth.from(c.day); if (m != month) { month = m; val t = m.month.getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, java.util.Locale.getDefault()) + if (m.year != today.year) " ${m.year}" else ""; out += Cell("day", m, t, make = { Head(it) }) { (it as Head).show(t, top = 26) } } }
-            out += Cell("call", c.id, listOf(l, stage, today), make = { CallRow(it) }) { v -> (v as CallRow).show(l, stage); v.tap { act.go(CallPage(act, c.id), v) }; v.hold { callSheet(act, c) } }
+            out += Cell("call", c.id, listOf(l, stage, anew, today), make = { CallRow(it) }) { v -> (v as CallRow).show(l, stage, anew); v.tap { act.go(CallPage(act, c.id), v) }; v.hold { callSheet(act, c) } }
         }
         val week = r.lines.filter { ChronoUnit.DAYS.between(it.call.day, today) < 7 }
         if (from == null && week.size > 2) { val sum = s(R.string.home_week, act.resources.getQuantityString(R.plurals.calls, week.size, week.size), Said.long(week.sumOf { it.call.ms })); out += Cell("sum", "sum", sum, make = { it.words("", Type.SMALL, look.soft).pad(24, 24, 24, 8) }) { (it as TextView).say(sum) } }
@@ -128,7 +133,7 @@ class Home(act: MainActivity, first: Int = 0) : Page(act) {
         val old = m.older; return Cell("ask", "fuller", old, make = { AskCard(it) }) { v -> (v as AskCard).show(R.drawable.ic_spark, s(if (old) m.why.first else R.string.set_brain), s(if (old) m.why.second else R.string.fuller_text, Tell.gb(m.offered.bytes)), s(R.string.fuller_get), s(R.string.fuller_no) to { app.prefs.fullerNo = true; App.changed() }) { getFuller(act) } }
     }
 
-    private fun task(j: Job, today: LocalDate, where: String, block: Place?, day: Boolean, last: Boolean = false) = Cell(if (block != null) "gold" else "task", where to j.id, listOf(j, today, block, day), make = { TaskRow(it, gold = block != null) }) { v -> (v as TaskRow).apply { if (block != null) stand(block); show(j, today, who = !Tell.mine(j.task), with = true, day = day); ticked = { x, on -> tickTask(act, x, on) }; open = { taskSheet(act, it) }; held = { taskSheet(act, it) } } }
+    private fun task(j: Job, today: LocalDate, where: String, block: Place?, day: Boolean, last: Boolean = false) = Cell(if (block != null) "gold" else "task", where to j.id, listOf(j, today, block, day), joined = block != null, make = { TaskRow(it, gold = block != null) }) { v -> (v as TaskRow).apply { if (block != null) stand(block); show(j, today, who = !Tell.mine(j.task), with = true, day = day); ticked = { x, on -> tickTask(act, x, on) }; open = { taskSheet(act, it) }; held = { taskSheet(act, it) } } }
 
     private fun showJobs(r: Read) {
         val today = LocalDate.now(); val mine = r.open.filter { Tell.mine(it.task) }; val theirs = r.open.filterNot { Tell.mine(it.task) }; val out = ArrayList<Cell>(); val list = when (side) { 0 -> mine; 1 -> theirs; else -> r.done }
@@ -209,8 +214,9 @@ class HeroCard(c: Context) : FrameLayout(c) {
             mine = pill(WHITE, Look.INK); theirs = pill(Look.INK, Look.INK.at(.11f)) }, FILL, t = 18)
     }
     init { pad(12, 10, 12, 10); lay(card, FILL, FIT) }
-    fun show(l: CallLine, stage: String?, sofar: String? = null) {
-        val c = l.call; val hue = Hue.of(c); soon.here = stage != null && sofar != null; soon.say(sofar ?: ""); val dye = context.look.dye(hue); if (card.tag != dye) { card.tag = dye; card.press(round(dye, px(BLOCK)), BLOCK, Look.INK, give = .018f) }
+    /** [under]: the topics that are there while the rest is written, or how far newer notes are. */
+    fun show(l: CallLine, stage: String?, under: String? = null) {
+        val c = l.call; val hue = Hue.of(c); soon.here = under != null; soon.say(under ?: ""); val dye = context.look.dye(hue); if (card.tag != dye) { card.tag = dye; card.press(round(dye, px(BLOCK)), BLOCK, Look.INK, give = .018f) }
         face.under = dye; face.show(c.name, hue, app = c.app, turned = true, many = c.group || c.voices > 1); name.say(Tell.name(context, c)); dot.here = !c.seen && c.stage == Come.READY; dot.contentDescription = context.getString(R.string.fresh)
         time.say(listOfNotNull(Tell.up(Said.day(c.day, LocalDate.now())) + ", " + Tell.time(context, c.info.began.toLocalTime()), Said.long(c.ms).takeUnless { large }).joinToString("  ·  "))
         gist.say(stage ?: c.gist ?: c.title ?: ""); gist.type(if (stage != null) Type.HEAD else if (gist.text.length > 100 || large) Type.LESS else Type.TITLE); seam.here = stage != null && c.stage != Come.EMPTY; seam.show(Tell.share(context, c) ?: 0f)
@@ -220,19 +226,20 @@ class HeroCard(c: Context) : FrameLayout(c) {
 
 /** A call in the list: who, from which app, what it came to, and what is left to do. */
 class CallRow(c: Context) : LinearLayout(c) {
-    private val look = c.look; private val face = put(Face(c, 50, badge = true), r = 11, t = 2); private lateinit var name: TextView; private lateinit var gist: TextView; private lateinit var time: TextView; private val count = Left(c); private lateinit var dot: View
+    private val look = c.look; private val face = put(Face(c, 50, badge = true), r = 11, t = 2); private lateinit var name: TextView; private lateinit var gist: TextView; private lateinit var time: TextView; private val count = Left(c); private lateinit var dot: View; private lateinit var anew: TextView
     init {
         gravity = Gravity.TOP; pad(24, 11, 24, 11); press()
         put(c.column { put(c.line { name = put(c.words("", Type.NAME, lines = 1), FIT, FIT); dot = put(View(c).apply { background = round(Look.GOLD, px(4)) }, 8, 8, l = 7); put(android.widget.Space(c), 0, 1, 1f); time = put(c.words("", Type.TINY, look.soft, 1), l = 8) }, FILL)
-            put(c.line { gravity = Gravity.TOP; gist = put(c.words("", Type.SMALL, look.soft, if (this@CallRow.large) 3 else 2), 0, FIT, 1f); put(count, l = 14, t = 1) }, FILL, t = 2) }, 0, FIT, 1f)
+            put(c.line { gravity = Gravity.TOP; gist = put(c.words("", Type.SMALL, look.soft, if (this@CallRow.large) 3 else 2), 0, FIT, 1f); put(count, l = 14, t = 1) }, FILL, t = 2); anew = put(c.words("", Type.TINY, look.name(0), 1), FILL, t = 4) }, 0, FIT, 1f)
     }
     /** A long name gives way, never the time beside it. */
     override fun onMeasure(w: Int, h: Int) { val room = MeasureSpec.getSize(w) - dp(24 + 55 + 11 + 24 + 8 + 15) - time.paint.measureText(time.text.toString()).toInt() - dp(4); if (name.maxWidth != room && room > 0) name.maxWidth = room; super.onMeasure(w, h) }
     /** [person]: the list is all about them, so the day stands in for the name. */
-    fun show(l: CallLine, stage: String?) {
+    fun show(l: CallLine, stage: String?, soon: String? = null) {
+        anew.here = soon != null; anew.say(soon ?: "")
         val c = l.call; val today = LocalDate.now(); face.show(c.name, Hue.of(c), app = c.app, many = c.group || c.voices > 1); name.say(Tell.name(context, c)); dot.here = !c.seen && c.stage == Come.READY; dot.contentDescription = context.getString(R.string.fresh)
         time.say(Tell.ago(context, c, today)); gist.say(stage ?: c.gist ?: c.title ?: Said.long(c.ms)); gist.setTextColor(if (c.trouble == Bench.NO_MODEL || c.trouble == Bench.NO_WORDS) look.bad else look.soft); count.show(if (stage == null) l.mine else 0, look.thread(0))
-        contentDescription = listOfNotNull(name.text, time.text, c.app?.let { Apps.label(context, it) }, gist.text, if (l.mine > 0 && stage == null) context.getString(R.string.for_you_n, l.mine) else null).joinToString(", ")
+        contentDescription = listOfNotNull(name.text, time.text, c.app?.let { Apps.label(context, it) }, gist.text, soon, if (l.mine > 0 && stage == null) context.getString(R.string.for_you_n, l.mine) else null).joinToString(", ")
     }
 }
 

@@ -69,25 +69,6 @@ class Pick(context: Context, private val names: List<CharSequence>, at: Int = 0,
     override fun dispatchDraw(c: Canvas) { val w = (width - paddingLeft - paddingRight) / names.size.toFloat(); val at = if (layoutDirection == LAYOUT_DIRECTION_RTL) names.size - 1 - place.at else place.at; val x = paddingLeft + w * at; p.color = look.ink; c.drawRoundRect(x, paddingTop.toFloat(), x + w, height - paddingBottom.toFloat(), px(15), px(15), p); super.dispatchDraw(c) }
 }
 
-/** The parts of the app at the foot of its first page. The mark behind a picture grows out of it when the reader gets there. */
-@SuppressLint("ViewConstructor")
-class Foot(context: Context, private val items: List<Pair<Int, CharSequence>>, at: Int = 0, private val pick: (Int) -> Unit) : LinearLayout(context) {
-    private val look = context.look; private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Letters.of(context, 700) }; private var place = at.toFloat(); private var chosen = -1; private val says = ArrayList<TextView>(); private val icons = ArrayList<android.widget.ImageView>(); private val counts = IntArray(items.size)
-    init {
-        orientation = HORIZONTAL; setWillNotDraw(false); setBackgroundColor(look.ground); val k = resources.configuration.fontScale.coerceIn(.9f, 1.25f)
-        items.forEachIndexed { i, (icon, s) -> put(context.column(0, 11, 0, 9) { gravity = Gravity.CENTER_HORIZONTAL; icons += put(context.picture(icon, look.soft), 24, 24); says += put(context.words(s, Type.TINY, lines = 1).apply { setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 12.5f * k); typeface = Letters.of(context, 600) }, t = 9); tap("Tab") { pick(i) } }, 0, FIT, 1f) }; mark(at)
-    }
-    private fun mark(i: Int) { if (i == chosen) return; chosen = i; items.indices.forEach { val on = it == i; icons[it].ink = if (on) look.ink else look.soft; says[it].setTextColor(if (on) look.ink else look.soft); getChildAt(it).isSelected = on } }
-    fun count(i: Int, n: Int) { if (counts[i] == n) return; counts[i] = n; getChildAt(i).contentDescription = "${items[i].second}" + if (n > 0) ", $n" else ""; invalidate() }
-    fun lean(to: Float) { place = to; mark(kotlin.math.round(to).toInt().coerceIn(0, items.size - 1)); invalidate() }
-    override fun dispatchDraw(c: Canvas) {
-        p.color = look.hair; c.drawRect(0f, 0f, width.toFloat(), maxOf(1f, px(.8f)), p)
-        for (i in items.indices) { val v = getChildAt(i); val x = v.left + v.width / 2f; val near = (1 - abs(place - i)).coerceIn(0f, 1f); if (near > 0f) { val w = px(16 + 17 * near); p.color = look.sunk.at(near); c.drawRoundRect(x - w, px(7), x + w, px(39), px(16), px(16), p) } }
-        super.dispatchDraw(c)
-        for (i in items.indices) if (counts[i] > 0) { val v = getChildAt(i); val x = v.left + v.width / 2f + px(13); val y = px(11); val s = if (counts[i] > 99) "99" else "${counts[i]}"; p.textSize = px(11); val w = maxOf(px(8.5f), p.measureText(s) / 2 + px(4.8f)); val near = 1 - abs(place - i).coerceIn(0f, 1f); p.color = if (near > .5f) mix(look.ground, look.sunk, near) else look.ground; c.drawRoundRect(x - w - px(2), y - px(10.5f), x + w + px(2), y + px(10.5f), px(10.5f), px(10.5f), p); p.color = Look.GOLD; c.drawRoundRect(x - w, y - px(8.5f), x + w, y + px(8.5f), px(8.5f), px(8.5f), p); p.color = Look.INK; c.drawText(s, x, y - (p.descent() + p.ascent()) / 2, p) }
-    }
-}
-
 /** On or off. */
 class Switch(context: Context, on: Boolean = false, private val told: (Boolean) -> Unit) : View(context) {
     private val look = context.look; private val p = Paint(Paint.ANTI_ALIAS_FLAG); private val at = Spring(if (on) 1f else 0f, 560f, .8f) { invalidate() }.apply { fine = .004f }
@@ -99,12 +80,18 @@ class Switch(context: Context, on: Boolean = false, private val told: (Boolean) 
     override fun onDraw(c: Canvas) { val a = at.at.coerceIn(-.1f, 1.1f); val y = height / 2f; val h = px(30); val w = px(50); val l = (width - w) / 2; val r = px(11); p.color = mix(look.faint, look.ink, a.coerceIn(0f, 1f)); c.drawRoundRect(l, y - h / 2, l + w, y + h / 2, r, r, p); p.color = mix(WHITE, look.ground, a.coerceIn(0f, 1f)); val s = px(11); val x = l + h / 2 + (w - h) * a; val wide = px(3) * (1 - abs(a * 2 - 1)).coerceIn(0f, 1f); c.drawRoundRect(x - s - wide, y - s, x + s + wide, y + s, px(7.5f), px(7.5f), p) }
 }
 
-/** How far something has come. */
-class Seam(context: Context, private val color: Int = Look.GOLD, private val under: Int = context.look.sunk) : View(context) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG); private val share = Spring(0f, 60f, 1f) { invalidate() }.apply { fine = .0008f }
+/** How far something has come: a wave as long as somebody is at it, that runs out into a line at the end. It moves only while it is in sight. */
+class Seam(context: Context, private val color: Int = Look.GOLD, private val under: Int = context.look.sunk, private val still: Boolean = false) : View(context) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }; private val path = Path(); private val share = Spring(0f, 60f, 1f) { invalidate() }.apply { fine = .0008f }
     fun show(v: Float) { if (isShown) share.go(v.coerceIn(0f, 1f)) else share.jump(v.coerceIn(0f, 1f)) }
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), dp(14))
-    override fun onDraw(c: Canvas) { val y = height / 2f; val r = px(4); p.color = under; c.drawRoundRect(0f, y - r, width.toFloat(), y + r, r, r, p); val w = width * share.at; if (w > 1) { p.color = color; c.drawRoundRect(0f, y - r, maxOf(w, 2 * r), y + r, r, r, p) } }
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), dp(16))
+    override fun onDraw(c: Canvas) {
+        val y = height / 2f; val line = px(5); val l = line / 2; val r = width - l; val v = share.at.coerceIn(0f, 1f); val x = l + (r - l) * v; p.strokeWidth = line
+        val rest = if (v <= 0f) l else x + px(10); if (rest < r) { p.color = under; c.drawLine(rest, y, r, y, p) }; if (v <= 0f) return
+        val calm = if (still) 0f else (minOf(v, 1 - v) * 14).coerceIn(0f, 1f); val high = px(3.2f) * calm; val long = px(30); val phase = if (Ease.on) (android.os.SystemClock.uptimeMillis() % 1_600) / 1_600f else 0f
+        path.rewind(); var i = l; val step = px(2.5f); while (true) { val at = minOf(i, x); val yy = y + kotlin.math.sin((at / long - phase) * 2 * Math.PI).toFloat() * high; if (i == l) path.moveTo(at, yy) else path.lineTo(at, yy); if (i >= x) break; i += step }
+        p.color = color; c.drawPath(path, p); if (high > 0 && Ease.on && isShown && windowVisibility == VISIBLE) postInvalidateDelayed(33)
+    }
 }
 
 /** A row that goes on past the edge of the screen. */

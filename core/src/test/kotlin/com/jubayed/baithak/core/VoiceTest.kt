@@ -92,4 +92,19 @@ class VoiceTest {
         val to = File.createTempFile("tuned", ".onnx"); assertEquals(265, Tune.quick(from, to)); assertEquals(from.length() + 265 * 23, to.length(), "every mark is 23 bytes, and here no length needed another byte: ${to.length() - from.length()}")
         val again = File.createTempFile("tuned", ".onnx"); assertEquals(0, Tune.quick(to, again)); assertContentEquals(to.readBytes(), again.readBytes()); to.delete(); again.delete()
     }
+
+    /** Neighbouring stretches go to the model together, and each gets its own words back. */
+    @Test fun writtenDownTogether() {
+        val t = com.jubayed.baithak.core.speech.Together
+        assertEquals(3 to false, t.first(listOf(0L to 4_000L, 5_000L to 9_000L, 9_500L to 12_000L)), "more may follow"); assertEquals(1 to true, t.first(listOf(0L to 4_000L, 7_000L to 9_000L)), "a pause ends it")
+        assertEquals(2 to true, t.first(listOf(0L to 14_000L, 15_000L to 27_000L, 27_200L to 31_000L)), "half a minute is enough"); assertEquals(1 to true, t.first(listOf(0L to 21_000L))); assertEquals(0 to false, t.first(emptyList()))
+        fun said(text: String, at: IntArray, vararg of: Pair<Int, Int>) = t.share(text, at, of.toList()).map { (a, b) -> a to b.toList() }
+        assertEquals(listOf("Open the console." to listOf(100, 400, 700), "Then restart it." to listOf(50, 300, 500)), said("Open the console. Then restart it.", intArrayOf(100, 400, 700, 2_050, 2_300, 2_500), 0 to 1_200, 2_000 to 3_000))
+        // A last word that the clock puts past the pause stays with its sentence, and a first one goes on with the next.
+        assertEquals(listOf("Open the console.", "Then restart it."), said("Open the console. Then restart it.", intArrayOf(100, 400, 1_900, 2_050, 2_300, 2_500), 0 to 1_200, 2_000 to 3_000).map { it.first })
+        assertEquals(listOf("Open the console.", "Then restart it."), said("Open the console. Then restart it.", intArrayOf(100, 400, 700, 1_300, 2_300, 2_500), 0 to 1_200, 2_000 to 3_000).map { it.first })
+        // Nothing gets lost: a stretch in which the model heard nothing is empty, and without any times the words are spread.
+        assertEquals(listOf("Yes." to listOf(100), "" to emptyList(), "Fine, go on." to listOf(0, 300, 500)), said("Yes. Fine, go on.", intArrayOf(100, 5_950, 6_300, 6_500), 0 to 800, 2_000 to 3_000, 6_000 to 7_000))
+        assertEquals("one two three four five six", said("one two three four five six", IntArray(0), 0 to 1_000, 1_500 to 3_000).joinToString(" ") { it.first })
+    }
 }

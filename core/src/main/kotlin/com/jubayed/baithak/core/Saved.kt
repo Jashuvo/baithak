@@ -8,7 +8,7 @@ import java.time.LocalTime
 /** Notes to and from the text that is kept in the app's database. Tasks are kept on their own, since they get ticked, moved and searched. */
 object Saved {
     fun write(n: CallNotes): String = Json.write(mapOf(
-        "title" to n.title, "by" to n.by, "overview" to n.overview.map(::line), "decisions" to n.decisions.map(::line), "questions" to n.questions.map(::line),
+        "title" to n.title, "by" to n.by, "made" to n.made, "took" to n.took, "overview" to n.overview.map(::line), "decisions" to n.decisions.map(::line), "questions" to n.questions.map(::line),
         "facts" to n.facts.map(::line), "risks" to n.risks.map(::line),
         "chapters" to n.chapters.map { mapOf("title" to it.title, "from" to it.fromMs, "to" to it.toMs, "first" to it.first, "last" to it.last, "points" to it.points.map(::line)) },
         "people" to n.people.map { mapOf("voice" to it.voice, "ms" to it.ms, "points" to it.points.map(::line)) }, "points" to n.points.map(::line),
@@ -32,7 +32,7 @@ object Saved {
             (m["topics"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Topic(it["title"] as String, it["result"] as? String ?: "", lines(it["points"]), (it["ms"] as? Number)?.toLong() ?: 0) },
             (m["steps"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Step(it["title"] as String, lines(it["does"]), lines(it["mind"])) }, (m["needs"] as? List<*>)?.let(::lines).orEmpty(),
             (m["tools"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Tool(it["name"] as String, it["where"] as String, it["use"] as String, (it["f"] as List<*>).map(::int)) },
-            (m["troubles"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Trouble(it["sees"] as String, it["does"] as String, (it["f"] as List<*>).map(::int)) })
+            (m["troubles"] as? List<*>).orEmpty().map { it as Map<*, *> }.map { Trouble(it["sees"] as String, it["does"] as String, (it["f"] as List<*>).map(::int)) }, (m["made"] as? Number)?.toLong() ?: 0, (m["took"] as? Number)?.toInt() ?: 0)
     }
 }
 

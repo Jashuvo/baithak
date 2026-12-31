@@ -23,8 +23,11 @@ fun main(a: Array<String>) {
         override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean): String { File(out, "ask-${n++}.json").writeText(Json.write(mapOf("system" to system, "user" to user, "grammar" to grammar, "most" to maxTokens))); return "{}" } } else if (a[0].startsWith("http")) held(a[0]) else if (a[0].endsWith(".litertlm")) { System.load(System.getenv("BAITHAK_LM") + "/libbaithak_lm.so"); LiteLm(File(a[0]), File(out, "cache"), false, a[1].toInt(), (System.getenv("CTX") ?: "8192").toInt()) { l -> System.err.println("LLM $l") } } else LlamaServer(File(home, "llama-server"), home, File(a[0]), sock, a[1].toInt(), (System.getenv("CTX") ?: "6144").toInt(), ::wire) { l -> if ("eval time" in l || "rror" in l) System.err.println("LLM $l") }
     for (p in a.drop(3)) {
         val lines = File(p).readLines(); val people = lines[0].drop(1).split('|')
-        val said = lines.drop(1).map { it.split('\t') }.filter { it.size == 4 }.mapIndexed { n, (f, t, v, x) -> Utterance(n + 1, if (v == "0") Who.ME else Who.THEM, f.toLong(), t.toLong(), x, voice = v.toInt()) }
-        val info = CallInfo(Fixtures.tuesday, "Team", group = true, voices = people.size, people = people.mapIndexed { i, n -> i + 1 to n }.filter { !it.second.startsWith("Speaker") }.toMap()); val draft = Engine(info).notes(said); val t = System.nanoTime()
+        var said = lines.drop(1).map { it.split('\t') }.filter { it.size == 4 }.mapIndexed { n, (f, t, v, x) -> Utterance(n + 1, if (v == "0") Who.ME else Who.THEM, f.toLong(), t.toLong(), x, voice = v.toInt()) }
+        val info = CallInfo(Fixtures.tuesday, "Team", group = true, voices = people.size, people = people.mapIndexed { i, n -> i + 1 to n }.filter { !it.second.startsWith("Speaker") }.toMap()); val t = System.nanoTime()
+        // BAITHAK_MEND=1: misheard words are put right first, as the app does it with the bigger model.
+        if (brain != null && System.getenv("BAITHAK_MEND") != null) { val f = Mend.find(brain, said); f.forEach { println("   $it") }; said = said.map { it.copy(text = Mend.put(it.text, f)) } }
+        val draft = Engine(info).notes(said)
         val notes = if (brain == null) draft else { val raw = File(out, "$name.${File(p).nameWithoutExtension}.raw.txt").apply { writeText("") }
             // BAITHAK_SAID=folder of an earlier run: its answers to the parts are used again, to try what comes after them.
             val had = System.getenv("BAITHAK_SAID")?.let { File(it, raw.name) }?.takeIf { it.isFile }?.readText()?.split(CUT)?.filterTo(ArrayDeque()) { it.isNotBlank() } ?: ArrayDeque()

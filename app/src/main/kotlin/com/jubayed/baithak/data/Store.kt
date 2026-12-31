@@ -41,6 +41,8 @@ data class Call(
 ) {
     val info get() = CallInfo(Instant.ofEpochMilli(began).atZone(ZoneId.systemDefault()).toLocalDateTime(), name, group, flat, people, maxOf(1, voices))
     val day: LocalDate get() = info.began.toLocalDate()
+    /** Its notes are there and are only being written anew: they stand until the newer ones take their place. */
+    val renewed get() = title != null && trouble == null && (stage == Stage.WORDS || stage == Stage.NOTES)
 }
 
 /** A stretch of speech: its place in the sound, whose voice it is (0 the owner), and its words once they are written. */
@@ -148,6 +150,8 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "baithak.d
         App.changed()
     }
     fun nextWordless(call: Long): Row? = list("SELECT id, who, a, b FROM row WHERE call=? AND text IS NULL ORDER BY a LIMIT 1", call) { Row(it.getLong(0), if (it.getInt(1) == 0) Who.ME else Who.THEM, it.getLong(2), it.getLong(3), null) }.firstOrNull()
+    /** Every stretch that is still to be written down, in the order it was said. */
+    fun wordless(call: Long): List<Row> = list("SELECT id, who, a, b FROM row WHERE call=? AND text IS NULL ORDER BY a", call) { Row(it.getLong(0), if (it.getInt(1) == 0) Who.ME else Who.THEM, it.getLong(2), it.getLong(3), null) }
     fun words(row: Long, text: String, starts: String? = null) = set("row", row, "text" to text, "at" to starts)
     fun forgetWords(call: Long) { writableDatabase.execSQL("UPDATE row SET text=NULL, at=NULL WHERE call=?", arrayOf(call)); App.changed() }
 
@@ -204,6 +208,8 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "baithak.d
     /** What there is of the notes while the rest is still being written. The call stays unfinished. */
     fun sofar(call: Long, n: CallNotes) = set("call", call, "notes" to Saved.write(n))
 
+    /** Newer notes stand where the owner has read older ones. */
+    fun fresh(call: Long) = set("call", call, "seen" to false)
     /** Puts new notes in place. What the owner ticked, wrote, changed or took away stays as they left it, and does not come back in other words. */
     fun notes(call: Long, n: CallNotes) {
         val kept = list("SELECT text, frm FROM task WHERE call=? AND (own=1 OR gone=1 OR done=1)", call) { (it.getString(0) ?: "") to (it.getString(1) ?: "").split(',').mapNotNull(String::toIntOrNull).toSet() }

@@ -154,7 +154,7 @@ class PacePage(act: MainActivity) : ListPage(act) {
 }
 /** A name, its figure, and how much of the most that is. */
 class GaugeRow(c: Context) : LinearLayout(c) {
-    private lateinit var name: TextView; private lateinit var value: TextView; private val seam = Seam(c); private val under = c.words("", Type.SMALL, c.look.soft)
+    private lateinit var name: TextView; private lateinit var value: TextView; private val seam = Seam(c, still = true); private val under = c.words("", Type.SMALL, c.look.soft)
     init { orientation = VERTICAL; pad(24, 8, 24, 8); put(c.line { name = put(c.words("", Type.BODY), 0, FIT, 1f, r = 12); value = put(c.words("", Type.STRONG).apply { fontFeatureSettings = "tnum" }) }, FILL); put(seam, FILL, t = 4); put(under, FILL, t = 2) }
     fun show(n: String, v: String, share: Float?, u: String?) { name.say(n); value.say(v); seam.here = share != null; if (share != null) seam.show(share); under.here = u != null; under.say(u ?: "") }
 }

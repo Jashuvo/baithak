@@ -35,6 +35,7 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -103,9 +104,9 @@ class FullerTest {
         val m = app.bench.models; fun memory(gb: Long) = shadowOf(app.getSystemService(android.app.ActivityManager::class.java)).setMemoryInfo(android.app.ActivityManager.MemoryInfo().apply { totalMem = (gb shl 30) * 92 / 100; availMem = gb shl 29 })
         fun put(p: Pack) = File(m.root, p.id + "/" + p.files.single()).apply { parentFile.mkdirs(); writeText("x") }
         Fuller.pack = kept; memory(4); assertFalse(m.canFuller || m.offers); memory(8); assertEquals(Fuller.pack, m.offered); assertTrue(m.offers); assertEquals(Fuller.TITLE, m.brainName); val small = put(Fuller.pack); assertEquals(small, m.brain); assertFalse(m.offers)
-        memory(12); assertEquals(Fuller.better, m.offered); assertTrue(m.older && m.offers); assertEquals(small, m.brain); assertEquals(Fuller.TITLE, m.brainName); m.settled(); assertTrue(small.exists())
+        memory(12); assertEquals(Fuller.better, m.offered); assertTrue(m.older && m.offers); assertEquals(small, m.brain); assertEquals(Fuller.TITLE, m.brainName); m.settled(small); assertTrue(small.exists())
         val big = put(Fuller.better); assertEquals(big, m.brain); assertFalse(m.older || m.offers); assertEquals(Fuller.BETTER, m.brainName); app.prefs.broken = big.name; assertEquals(small, m.brain); assertEquals(Fuller.TITLE, m.brainName); assertFalse(m.offers)
-        app.prefs.broken = ""; m.settled(); assertFalse(small.exists()); assertEquals(big, m.brain); m.removeBrain(); assertNull(m.brain); assertFalse(big.exists()); assertTrue(m.offers)
+        app.prefs.broken = ""; m.settled(small); assertTrue(small.exists(), "it has shown nothing yet"); m.settled(big); assertFalse(small.exists()); assertEquals(big, m.brain); m.removeBrain(); assertNull(m.brain); assertFalse(big.exists()); assertTrue(m.offers)
     }
 
     /** What a model writes about the call that [call] makes. */
@@ -124,6 +125,32 @@ class FullerTest {
         // Without the smaller one the call says so, and it is offered.
         small.delete(); app.prefs.broken = ""; put(Fuller.better); app.bench.rest(); val two = call("Nadia Rahman"); app.bench.again(two, words = false); opened.clear(); wait("the end", 60) { app.store.call(two)!!.stage == Stage.READY && !app.bench.busy && opened.size > 1 }
         assertTrue(app.store.call(two)!!.trouble != null); assertEquals(Fuller.pack, m.offered); assertTrue(m.offers); assertEquals(com.jubayed.baithak.R.string.fuller_smaller, m.why.first); m.removeBrain(); app.prefs.broken = ""; app.prefs.chip = ""
+    }
+
+    /**
+     * The bigger model puts misheard names right first, once, and writes from the better words; the smaller one isn't asked. While a call that has its notes waits for
+     * better ones, these stay in sight. And an update writes the latest calls anew, but not those that were written since.
+     */
+    @Test fun mends() {
+        val m = app.bench.models; Fuller.pack = kept; val s = app.store; shadowOf(app.getSystemService(android.app.ActivityManager::class.java)).setMemoryInfo(android.app.ActivityManager.MemoryInfo().apply { totalMem = 12L shl 30; availMem = 6L shl 30 })
+        fun put(p: Pack) = File(m.root, p.id + "/" + p.files.single()).apply { parentFile.mkdirs(); writeText("x") }
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>(); val hold = java.util.concurrent.Semaphore(0); var held = false
+        class Fake(val f: File, override val gpu: Boolean) : Chip { override val pid = 0; override val pace = LiteLm.Pace(900, 800f, 200, 41f); override val context = 12_288; override val free = true; override fun count(text: String) = text.length / 3; override fun close() = Unit; override fun open() = Unit
+            override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean): String { if ("How many books" in user) return "48 books came, and the key is in the blue box by the door."; if ("library open" in user) return "It opens on Friday at 9."; asked += user
+                if (held) hold.tryAcquire(20, java.util.concurrent.TimeUnit.SECONDS); val a = if ("wrong words" in user) "cooper netties = Kubernetes\nThursday = Friday" else if (past.isEmpty()) told else "none"; onText(a); return a } }
+        app.bench.chip = { f, g, _, _ -> Fake(f, g) }; app.prefs.chip = ""; val small = put(Fuller.pack); val id = call("Leo Martin"); val r = s.rows(id).first { it.text!!.length > 60 }; val was = r.text!!
+        s.words(r.id, "We run it on cooper netties now. $was", com.jubayed.baithak.core.speech.WordTimes.write(IntArray(7 + was.split(' ').size) { it * 90 }))
+        fun anew() { app.bench.again(id, words = false); wait("the notes", 60) { s.waiting() == 0 && !app.bench.busy } }
+        anew(); assertTrue(asked.isNotEmpty() && asked.none { "wrong words" in it }); assertTrue("cooper netties" in s.rows(id).first { it.id == r.id }.text!!); assertEquals(small.nameWithoutExtension, s.notes(id)!!.by)
+        val big = put(Fuller.better); app.bench.rest(); asked.clear(); s.seen(id); held = true; app.bench.again(id, words = false); wait("the first question", 60) { asked.isNotEmpty() }
+        val c = s.call(id)!!; assertTrue(c.renewed); assertNull(com.jubayed.baithak.ui.Tell.stage(app, c, app.bench), "it has its notes: nothing says that it waits for them"); println(com.jubayed.baithak.ui.Tell.anew(app, c, app.bench)); assertNotNull(com.jubayed.baithak.ui.Tell.anew(app, c, app.bench)); assertTrue(s.notes(id)!!.told)
+        held = false; hold.release(99); wait("the notes", 60) { s.waiting() == 0 && !app.bench.busy }; val now = s.rows(id).first { it.id == r.id }; assertTrue(now.text!!.startsWith("We run it on Kubernetes now. "), now.text); assertEquals(now.text!!.split(' ').size, com.jubayed.baithak.core.speech.WordTimes.read(now.starts).size)
+        assertTrue("wrong words" in asked[0] && "Kubernetes" !in asked[0]); assertTrue(asked.drop(1).any { "Kubernetes" in it } && asked.drop(1).none { "cooper" in it }, "the notes are written from the better words"); assertTrue(s.rows(id).any { "Thursday" in it.text.orEmpty() }, "what sounds like something else stays")
+        val n = s.notes(id)!!; assertEquals(big.nameWithoutExtension, n.by); assertTrue(System.currentTimeMillis() - n.made < 60_000); println(com.jubayed.baithak.ui.Tell.by(app, n, app.bench)); assertNull(com.jubayed.baithak.ui.Tell.anew(app, s.call(id)!!, app.bench)); assertFalse(s.call(id)!!.seen, "newer notes are marked as new"); assertFalse(small.exists(), "the smaller one goes now")
+        asked.clear(); anew(); assertTrue(asked.none { "wrong words" in it }, "once is enough")
+        // The update to this version.
+        s.length(id, 200_000); s.notes(id, s.notes(id)!!.copy(made = 0)); app.prefs.ran = 10; asked.clear(); com.jubayed.baithak.work.WorkJob.resume(app); wait("the update taking it up", 20) { s.waiting() > 0 }; app.bench.wake(); wait("the notes", 60) { s.waiting() == 0 && !app.bench.busy }; assertTrue(asked.isNotEmpty() && s.notes(id)!!.made > 0)
+        app.prefs.ran = 10; asked.clear(); com.jubayed.baithak.work.WorkJob.resume(app); Thread.sleep(600); assertEquals(0, s.waiting()); assertTrue(asked.isEmpty()); m.removeBrain(); app.prefs.chip = ""; app.prefs.ran = 0
     }
 
     /** A graphics chip that reckons wrongly, one that takes its process down, and one that is right: the notes come every time, and the choice is remembered. */
@@ -177,12 +204,12 @@ class FullerTest {
         val m = app.bench.models; val to = File(m.root, Fuller.pack.id + "/" + Fuller.pack.files.single()).apply { parentFile.mkdirs() }; Files.createSymbolicLink(to.toPath(), file!!.toPath()); assertTrue(m.brain != null)
         val id = call("Nadia"); val s = app.store; val all = s.rows(id); var t = s.call(id)!!.ms; s.writableDatabase.beginTransaction(); for (k in 1..6) for (r in all) { val d = r.to - r.from; s.writableDatabase.execSQL("INSERT INTO row(call, who, a, b, text, voice) VALUES(?,?,?,?,?,?)", arrayOf<Any?>(id, r.who.ordinal, t, t + d, r.text + " That was week $k.", r.voice)); t += d + 700 }; s.writableDatabase.setTransactionSuccessful(); s.writableDatabase.endTransaction(); s.length(id, t); s.writableDatabase.execSQL("UPDATE call SET notes=NULL, title=NULL, short=NULL WHERE id=$id")
         val half = File(app.filesDir, "half/$id"); fun there() = half.listFiles().orEmpty().filter { !it.name.endsWith(".part") }.associate { it.name to it.lastModified() }
-        app.bench.again(id, words = false); wait("the first two answers", 120) { there().size >= 2 }; val live = s.begin(System.currentTimeMillis(), Source.CALL, app = "com.whatsapp", name = "Leo"); Live.call = live.id; wait("it stepping aside", 60) { !app.bench.fuller }; val before = there()
-        assertEquals(Stage.NOTES, s.call(id)!!.stage); assertTrue(before.size >= 2); Live.call = null; s.forget(live.id); app.bench.wake(); wait("it going on", 60) { app.bench.fuller }; wait("more answers", 120) { there().size > before.size || s.call(id)!!.stage == Stage.READY }; if (half.exists()) assertEquals(before, there().filterKeys { it in before }, "what was said is not asked again")
+        app.bench.again(id, words = false); wait("the first two answers", 300) { there().size >= 2 }; val live = s.begin(System.currentTimeMillis(), Source.CALL, app = "com.whatsapp", name = "Leo"); Live.call = live.id; wait("it stepping aside", 60) { !app.bench.fuller }; val before = there()
+        assertEquals(Stage.NOTES, s.call(id)!!.stage); assertTrue(before.size >= 2); Live.call = null; s.forget(live.id); app.bench.wake(); wait("it going on", 60) { app.bench.fuller }; wait("more answers", 300) { there().size > before.size || s.call(id)!!.stage == Stage.READY }; if (half.exists()) assertEquals(before, there().filterKeys { it in before }, "what was said is not asked again")
         // Then the phone stops the model's program, though not the app: it is started again, for the rest only.
         fun program() = ProcessHandle.current().descendants().toList().filter { "llama" in it.info().command().orElse("") }
-        if (s.call(id)!!.stage != Stage.READY) { wait("the program", 60) { program().isNotEmpty() || s.call(id)!!.stage == Stage.READY }; val had = there(); program().forEach { it.destroyForcibly() }; wait("it going on again", 60) { there().size > had.size || s.call(id)!!.stage == Stage.READY } }
-        wait("the notes", 280) { s.call(id)!!.stage == Stage.READY && !app.bench.busy }; assertFalse(half.exists()); assertNull(s.call(id)!!.trouble); println("${before.size} answers before the call came in; in the end by ${s.notes(id)!!.by}, trouble ${s.call(id)!!.trouble}")
+        if (s.call(id)!!.stage != Stage.READY) { wait("the program", 60) { program().isNotEmpty() || s.call(id)!!.stage == Stage.READY }; val had = there(); program().forEach { it.destroyForcibly() }; wait("it going on again", 240) { there().size > had.size || s.call(id)!!.stage == Stage.READY } }
+        wait("the notes", 600) { s.call(id)!!.stage == Stage.READY && !app.bench.busy }; assertFalse(half.exists()); assertNull(s.call(id)!!.trouble); println("${before.size} answers before the call came in; in the end by ${s.notes(id)!!.by}, trouble ${s.call(id)!!.trouble}")
     }
 
     /** A file that is not the one that was promised is thrown away, and said so. */

@@ -115,6 +115,9 @@ data class CallNotes(
     val needs: List<Line> = emptyList(),
     val tools: List<Tool> = emptyList(),
     val troubles: List<Trouble> = emptyList(),
+    /** When they were written, in ms since 1970, and how many seconds that took; 0 in notes from before version 3.5. */
+    val made: Long = 0,
+    val took: Int = 0,
 ) {
     /** Whether a language model wrote them, in its own words, and not the rules in the words that were said. */
     val told get() = by != "rules"

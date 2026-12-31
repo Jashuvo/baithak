@@ -33,6 +33,10 @@ Words that differ from the human transcript, first minute of ten real company ca
 | phone on the table | 35.9% | 18.3% |
 | phone across the room | 100% (no speech found) | 33.1% |
 
+**Neighbours together.** Until version 3.4 each stretch of speech was written down alone. Since 3.5 up to 28 seconds of neighbouring stretches of one side go to the model at once (`Together`), and what it writes is given back to them by the time of every word. It costs nothing, and the model understands more. On the same calls, counted in another way than above: straight from the call 15.6% before and 15.8% after, phone on the table 24.4% and 20.6%, across the room 38.1% and 34.3%. The bigger model of the same family was tried as well: 16.5%, 21.6% and 33.9%, for two to three times the work. It isn't worth it.
+
+**Misheard names.** A speech model writes what it hears; it doesn't know that "Gloria manager" is the Cloudera Manager that was right three minutes before. Gemma 4 E4B does. Before it writes the notes it is asked which words were misheard (`Mend`), and the notes are then written from the better ones. It also errs, so a change is made only where both sound alike, the words really stand there, and no figure, day or month is touched. In talks about software about nine changes in ten were right ("vet install" to virt-install, "my toaster" to metastore); on ten earnings calls it found next to nothing to change, and made nothing worse. E2B finds little and turns in circles, so it isn't asked. On the processor alone it is left out, because the talk is read once more for it.
+
 `HearTool`, `WordsTool`, `VoicesTool` and `NotesTool` in the tests of `core` do each step for a recording of your own.
 
 ## Summaries
@@ -56,7 +60,7 @@ On four threads of an ordinary computer this engine reads 290 pieces of words a 
 
 **The way before.** A model of your own in a `.gguf` file, which answers in a fixed shape, and calls in Bangla still go list by list (`Scribe`). A two-hour meeting comes back from that in some forty small subjects, and `Subjects` puts neighbours together until four to ten are left: people who talk about one thing use the same words, so it goes by the words that are rare in the rest of the call. Held against 27 research and company meetings that people had divided into topics (QMSum), it finds which stretches belong together with an F1 of 0.53; cutting the call into equal lengths gives 0.39.
 
-**It always ends.** Every answer of the model is kept on the phone (`Kept`) until the notes are done, so a call that was interrupted, by another call or because the phone stopped the app, goes on where it was. `WorkJob` has Android come back for unfinished notes every fifteen minutes, and opening the app does too. The notes of the parts that are done can be read while the rest is written. Whatever goes wrong, the call ends with something to read, says so, and the next one gets its turn (`Bench`).
+**It always ends.** Every answer of the model is kept on the phone (`Kept`) until the notes are done, so a call that was interrupted, by another call or because the phone stopped the app, goes on where it was. `WorkJob` has Android come back for unfinished notes every fifteen minutes, and opening the app does too. The notes can be read while they are being written: every few seconds what is there so far is held against the talk and shown. Whatever goes wrong, the call ends with something to read, says so, and the next one gets its turn (`Bench`).
 
 **Why these models.** Five were asked the same way about the same two calls, a tidy one of two people and a messy meeting of four (Qwen3.5 only about the first), on four threads of an ordinary computer:
 
@@ -72,7 +76,7 @@ The rest of Gemma's memory is the file itself, which Android can take back at an
 
 E4B came later, and was held against E2B with the new question, on a made-up handover, a made-up work call and a public meeting of 45 minutes. It keeps a warning beside the step it speaks of, writes a command whole, repeats itself less, and makes three topics of a meeting where E2B makes ten. Both are far better than either was list by list. On this computer it writes 10 to 20 pieces of words a second, where E2B writes 19 to 34; Google reports 22 a second for it on the graphics chip of a new phone, and up to twice that where it guesses ahead.
 
-Whoever has another model keeps using it until the new one is here; it is removed once the new one has written its first notes, and the latest calls are written anew.
+Whoever has another model keeps using it until the new one is here; it is removed once the new one has written its first notes, and the latest calls are written anew. Until then the notes they have stay in sight, and a small line says how far the newer ones are. At its end each note says which model wrote it, when, and how long that took.
 
 `FullerTest` runs the way from the tap to the notes with any small model (`-Dbaithak.fuller=model.gguf -Dbaithak.llama=folder of llama.cpp`), and with the offered one (`-Dbaithak.real=gemma-4-E2B-it.litertlm -Dbaithak.lm=folder`, with Google's library for Linux and the bridge that `tools/lm.sh folder` puts beside it). `chips` in it plays a graphics chip that reckons wrongly, one that stops and one that isn't there, and `noRoom` a phone that is too small for the bigger model.
 
@@ -89,6 +93,12 @@ What may become one depends on the Android: since late 2025 it takes the wish an
 ## The look
 
 White paper, black ink, one typeface (Google Sans, drawn for Latin and Bangla together), and colour only where it says something: gold is you, and everyone you talk to has one flat colour of their own on every page. A call opens on that colour with the one sentence it came to. `ui/Look.kt` holds the colours and sizes, `ui/Shapes.kt` the faces with the app's icon at their corner, `ui/Bits.kt` the controls, `ui/Motion.kt` the springs.
+
+What floats is glass (`ui/Glass.kt`): the bar at the bottom of the first page, the player on a call's page, and the heading while a page is scrolled. The page is drawn once into a `RenderNode`, and the glass shows a small, blurred copy of the part beneath it, so it costs little more than a flat bar. While you scroll down the bar draws itself in, and opens again on the way up. The menu grows out of the plus, and the page behind steps back. With battery saver on, or where nothing is drawn by the graphics chip, all of it is plain and still.
+
+## Quick to open
+
+After an install Android interprets much of an app's code, until it has seen what is used and the phone lies on its charger at night. The helper has the rights to ask for that at once, so since version 3.5 it has the app translated as soon as an update is in, while no call is on (`Ear.ahead`). Without the helper Android does it in its own time. The models' weights are read straight from the file, so Android can take that memory back whenever something else needs it; most of what the figures page shows as memory during a call is that.
 
 ## Who said what
 

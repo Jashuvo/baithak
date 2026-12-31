@@ -22,15 +22,16 @@ class WorkJob : JobService() {
     override fun onStopJob(p: JobParameters?) = true
 
     companion object {
-        private const val ID = 5; private const val DOCUMENT = 10L
+        private const val ID = 5; private const val REPAIRED = 11L
         fun plan(c: Context) { val s = c.getSystemService(JobScheduler::class.java) ?: return; if (s.getPendingJob(ID) != null) return; runCatching { s.schedule(JobInfo.Builder(ID, ComponentName(c, WorkJob::class.java)).setPeriodic(15 * 60_000L).setPersisted(true).build()) } }
         fun over(c: Context) { runCatching { c.getSystemService(JobScheduler::class.java)?.cancel(ID) } }
         /** A new version may do what the last one could not: calls whose notes went wrong get another try, once. What belonged to calls that are gone goes too. */
         private fun fresh(c: Context) = runCatching {
             val v = c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode; if (c.app.prefs.ran == v) return@runCatching; val s = c.app.store
             s.calls("stage='READY' AND trouble IN (?,?)", Bench.FAILED, Bench.NO_ROOM).forEach { s.stage(it.id, Stage.NOTES) }
-            // Since 3.4 the notes are one document, written with the whole talk in view: the latest calls get it by themselves. A model that did not run is tried again.
-            c.app.prefs.broken = ""; if (c.app.prefs.ran in 1 until DOCUMENT && c.app.bench.models.brain != null && c.app.prefs.fuller) s.calls("stage='READY' AND began>?", System.currentTimeMillis() - 3 * 86_400_000L).filter { s.notes(it.id)?.told == true && it.ms > 120_000 }.take(2).forEach { s.stage(it.id, Stage.NOTES) }
+            // Since 3.5 misheard names are put right before the notes are written, and it is known which model wrote them: the latest calls get that by
+            // themselves. Where all voices came through one microphone, more is understood too, so these are listened to again. A model that did not run is tried again.
+            c.app.prefs.broken = ""; if (c.app.prefs.ran in 1 until REPAIRED && c.app.bench.models.brain != null && c.app.prefs.fuller) s.calls("stage='READY' AND began>?", System.currentTimeMillis() - 7 * 86_400_000L).filter { s.notes(it.id)?.let { n -> n.told && n.made == 0L } == true && it.ms > 120_000 }.take(3).forEach { if (it.flat && s.sound(it.id).exists()) { c.app.bench.hearAgain(it.id); CallService.start(c, CallService.WORK) } else s.stage(it.id, Stage.NOTES) }
             // Before 3.1 the big model was offered for "fuller summaries". What it does now, notes by topic, is worth asking once more.
             if (c.app.prefs.ran == 0L) c.app.prefs.fullerNo = false
             java.io.File(c.filesDir, "half").listFiles()?.forEach { if (s.call(it.name.toLongOrNull() ?: 0) == null) it.deleteRecursively() }; c.app.prefs.ran = v

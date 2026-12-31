@@ -56,14 +56,16 @@ class Models(private val context: Context) {
     val brain: File? get() { val app = context.applicationContext as App; own?.let { return it }; val l = both.mapNotNull(::file); return l.firstOrNull { it.name != app.prefs.broken && !(l.size == 1 && app.prefs.chip.endsWith(NONE)) } ?: was ?: l.lastOrNull() }
     private val before: Fuller.Was? get() = Fuller.was.firstOrNull { File(root, it.id + "/" + it.file).length() > 0 }
     private val was: File? get() = before?.let { File(root, it.id + "/" + it.file) }
-    /** The new model has written its first notes on this phone: what it takes the place of only fills it. */
-    fun settled() { for (id in Fuller.was.map { it.id } + if (Fuller.better.isIn(root) && brain == file(Fuller.better)) listOf(Fuller.pack.id) else if (failed(Fuller.better) && brain == file(Fuller.pack)) listOf(Fuller.better.id) else emptyList()) File(root, id).takeIf { it.exists() }?.let { it.deleteRecursively(); App.changed() } }
+    /** The model in [by] has written its first notes on this phone: what it takes the place of only fills it. The smaller one stays until the better one itself has shown that it works here. */
+    fun settled(by: File?) { for (id in Fuller.was.map { it.id } + if (by != null && by == file(Fuller.better)) listOf(Fuller.pack.id) else if (failed(Fuller.better) && brain == file(Fuller.pack)) listOf(Fuller.better.id) else emptyList()) File(root, id).takeIf { it.exists() }?.let { it.deleteRecursively(); App.changed() } }
     /** Another model is still the one in use, from an earlier version of the app, and there is a better one for this phone. */
     val older: Boolean get() = own == null && !hasFuller && brain != null
     /** Why another one is offered in its place, in a line and a text. */
     val why: Pair<Int, Int> get() = if (failed(Fuller.better)) com.jubayed.baithak.R.string.fuller_smaller to com.jubayed.baithak.R.string.fuller_smaller_text else com.jubayed.baithak.R.string.fuller_better to com.jubayed.baithak.R.string.fuller_better_text
     /** What the model in use is called. */
     val brainName: String get() = own?.nameWithoutExtension ?: when (brain) { null -> if (offered === Fuller.better) Fuller.BETTER else Fuller.TITLE; file(Fuller.better) -> Fuller.BETTER; file(Fuller.pack) -> Fuller.TITLE; else -> before!!.title }
+    /** What the model is called that wrote notes signed [by], or null when it was none that the app offers. */
+    fun called(by: String): String? = when (by) { Fuller.better.files.single().substringBeforeLast('.') -> Fuller.BETTER; Fuller.pack.files.single().substringBeforeLast('.') -> Fuller.TITLE; else -> Fuller.was.firstOrNull { it.file.substringBeforeLast('.') == by }?.title }
     /** Whether there is anything to offer: no model yet, or an older one, on a phone that can carry it. */
     val offers: Boolean get() = (brain == null || older) && canFuller
     /** Whether this phone can carry the model that the app offers. */

@@ -14,6 +14,7 @@ import com.jubayed.baithak.core.Owner
 import com.jubayed.baithak.core.Task
 import com.jubayed.baithak.core.When
 import com.jubayed.baithak.core.Who
+import com.jubayed.baithak.core.brain.Fuller
 import com.jubayed.baithak.core.speech.SpeechModel
 import com.jubayed.baithak.core.speech.WordTimes
 import com.jubayed.baithak.core.voice.VoiceModels
@@ -87,7 +88,7 @@ class ScreensTest {
     /** Lets everything that is on its way arrive. */
     private fun settle(ms: Long = 900) { val l = shadowOf(Looper.getMainLooper()); repeat(4) { l.idleFor(java.time.Duration.ofMillis(60)); while (Desk.busy) { Thread.sleep(1); l.idleFor(java.time.Duration.ofMillis(1)) } }; if (org.robolectric.shadows.ShadowChoreographer.isPaused()) repeat((ms / 8).toInt()) { l.idleFor(java.time.Duration.ofMillis(8)) } else l.idleFor(java.time.Duration.ofMillis(ms)); while (Desk.busy) { Thread.sleep(1); l.idleFor(java.time.Duration.ofMillis(1)) }; l.idle() }
     private fun shoot(name: String, wait: Boolean = true) {
-        if (wait) settle(); val v = a.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
+        if (wait) settle(); val v = a.window.decorView; val b = if (System.getProperty("robolectric.pixelCopyRenderMode") == "hardware") frame() else Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).also { v.draw(Canvas(it)) }
         val f = File(System.getProperty("shots")!!, "$name.png"); f.parentFile.mkdirs(); f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
     private fun open(state: Bundle? = null): MainActivity { window = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)); if (state == null) window.setup() else window.create(state).start().restoreInstanceState(state).resume().visible(); settle(); bars(); return a }
@@ -133,6 +134,11 @@ class ScreensTest {
         }
         on("pace") { val p = app.pace; for ((k, v) in mapOf(Pace.Of.OPEN to 412, Pace.Of.FAST to 620, Pace.Of.BATTERY to 310, Pace.Of.MINUTES to 31, Pace.Of.WARM to 312, Pace.Of.REST to 96, Pace.Of.CALL to 148, Pace.Of.WORDS to 870, Pace.Of.BRAIN to 2_900, Pace.Of.TOLD to 214)) p.add(k, v); repeat(990) { p.frame(8f, true) }; repeat(9) { p.frame(21f, false) }; a.go(PacePage(a)); shoot("$tone-47-pace"); flow().jump(6); shoot("$tone-48-pace-more"); a.back(); settle() }
         on("search") { a.go(SearchPage(a)); shoot("$tone-16-search"); (find(a.stage.top.view) { it is android.widget.EditText } as android.widget.EditText).setText("rollback"); shoot("$tone-17-found"); a.back(); settle() }
+        on("anew") {
+            // Notes that say who wrote them; and a call that has its notes while newer ones are written.
+            val n = app.store.notes(c.id)!!; app.store.notes(c.id, n.copy(by = Fuller.better.files.single().substringBeforeLast('.'), made = System.currentTimeMillis(), took = 184)); a.go(CallPage(a, c.id)); settle(); flow().jump(40); shoot("$tone-37-by"); a.back(); settle()
+            app.store.stage(c.id, Stage.NOTES); App.changed(); shoot("$tone-38-home-anew"); a.go(CallPage(a, c.id)); shoot("$tone-39-call-anew"); a.back(); settle(); app.store.stage(c.id, Stage.READY); app.store.notes(c.id, n); App.changed(); settle()
+        }
         on("again") {
             Live.again = c.id; Live.asking = "com.whatsapp"; App.changed(); shoot("$tone-20-home-again"); a.go(CallPage(a, c.id)); shoot("$tone-21-call-again"); a.back(); settle(); Live.again = null; App.changed(); shoot("$tone-22-home-asking"); Live.asking = null
             val old = File(app.filesDir, "models"); for (f in SpeechModel.SMALL.pack.files) File(old, SpeechModel.SMALL.pack.id + "/" + f).apply { parentFile.mkdirs(); writeText("x") }; app.prefs.speech = SpeechModel.SMALL; App.changed(); shoot("$tone-23-home-better"); a.go(SetupPage(a, choose = true)); shoot("$tone-24-models"); a.back(); settle(); old.deleteRecursively()

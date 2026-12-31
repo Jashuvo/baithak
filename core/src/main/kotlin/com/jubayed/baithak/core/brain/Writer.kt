@@ -58,12 +58,12 @@ class Writer(private val brain: Brain, private val info: CallInfo, private val t
      * One question, and on from there where the answer ran into its limit or began to go round in a circle, which small models
      * do in long lists: what they said twice goes, and they are asked for what comes after it. [step] hears how far it is.
      */
-    private fun ask(user: String, step: (Float) -> Boolean): Written {
+    private fun ask(user: String, grows: (String) -> Unit = {}, step: (Float) -> Boolean): Written {
         var said = ""; val got = ArrayList<Written>(); var left = MOST * 3 / 2
         for (turn in 0..3) {
             var round = -1; val most = if (turn == 0) MOST else minOf(left, MOST)
             val a = brain.answer(system(), if (turn == 0) user else GO_ON, null, most, if (turn == 0) emptyList() else listOf(user, said)) { t ->
-                round = circle(t); if (!step((.12f + (said.length + t.length) / (MOST * 3.6f)).coerceAtMost(.98f))) over = true; !over && round < 0
+                round = circle(t); if (!step((.12f + (said.length + t.length) / (MOST * 3.6f)).coerceAtMost(.98f))) over = true; if (!over && round < 0) grows(said + t); !over && round < 0
             }
             if (over) return Written()
             if (round < 0) round = circle(a); val b = if (round >= 0) a.take(round) else a; val more = round >= 0 || cut(a, most)
@@ -110,10 +110,14 @@ class Writer(private val brain: Brain, private val info: CallInfo, private val t
      * what is there after every part of a long call, so that its owner has something to read while the rest is written.
      */
     fun write(name: String, soon: (CallNotes) -> Unit = {}, step: (Float) -> Boolean = { true }): CallNotes {
-        val parts = split(); val got = ArrayList<Written>(); val all = parts.size + if (parts.size > 1) .9f else 0f
+        val parts = split(); val got = ArrayList<Written>(); var last = System.nanoTime(); var took = 0L
+        // While the first answers come in, their owner sees them grow: every line that is whole and holds against the talk. The
+        // more there is, the longer that takes, and the more seldom it is done: never more than a twelfth of the time goes into it.
+        fun grows(t: String) { val now = System.nanoTime(); if (now - last < maxOf(SOON, took * 12)) return; val x = held(Written.read(t.substringBeforeLast('\n', ""), false)); if (x.size > 0 && x.title.isNotEmpty()) soon(notes(Written.together(got.map(::copy) + x), name)); last = System.nanoTime(); took = last - now }
+        val all = parts.size + if (parts.size > 1) .9f else 0f
         for ((i, p) in parts.withIndex()) {
             if (!step(i / all)) return draft
-            val q = talk(p) + (if (parts.size > 1) PART.format(i + 1, parts.size) else "") + shape(); val w = held(ask(q) { step((i + it * .86f) / all) }); if (over) return draft
+            val q = talk(p) + (if (parts.size > 1) PART.format(i + 1, parts.size) else "") + shape(); val w = held(ask(q, ::grows) { step((i + it * .86f) / all) }); if (over) return draft
             lacking(q, w) { step((i + it) / all) }; if (over) return draft; got += held(w)
             if (i < parts.lastIndex) soon(notes(Written.together(got.map(::copy)), name))
         }
@@ -156,7 +160,7 @@ class Writer(private val brain: Brain, private val info: CallInfo, private val t
     private fun copy(w: Written) = Written.together(listOf(w)).also { c -> c.steps.replaceAll { s -> Written.Step(s.title, ArrayList(s.does), ArrayList(s.mind), HashMap(s.at)) }; c.subjects.replaceAll { s -> Written.Subject(s.title, ArrayList(s.points)) } }
 
     /** The notes of parts that follow each other as those of one call. */
-    private fun joined(l: List<Written>, step: (Float) -> Boolean): Written = held(ask(l.withIndex().joinToString("\n") { (i, w) -> "=== Part ${i + 1} ===\n$w" } + "\n" + JOIN + shape(), step))
+    private fun joined(l: List<Written>, step: (Float) -> Boolean): Written = held(ask(l.withIndex().joinToString("\n") { (i, w) -> "=== Part ${i + 1} ===\n$w" } + "\n" + JOIN + shape(), step = step))
 
     private fun talk(p: List<String>) = buildString { appendLine("Transcript:"); p.forEach(::appendLine); if (jots.isNotEmpty()) { appendLine(); appendLine("What you typed during the call:"); jots.forEach { appendLine("- $it") } }; appendLine() }
 
@@ -227,6 +231,8 @@ class Writer(private val brain: Brain, private val info: CallInfo, private val t
 
         /** How much the model writes at most in one answer, and how much of the talk it reads for it, in tokens. */
         internal const val MOST = 2_400; internal const val AT_ONCE = 6_500
+        /** How often the notes that grow are shown while they are written, in ns: seldom enough to cost nothing that is felt. */
+        private const val SOON = 2_500_000_000L
         /**
          * Where an answer that goes round in a circle has to end, or -1. Its last lines are the same few again and again, or its last
          * line is the same few words; numbers at their beginning don't count.

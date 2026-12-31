@@ -69,7 +69,7 @@ object Ear {
             audio.registerAudioPlaybackCallback(object : AudioManager.AudioPlaybackCallback() { override fun onPlaybackConfigChanged(c: MutableList<AudioPlaybackConfiguration>?) = soon() }, hand)
             audio.registerAudioRecordingCallback(object : AudioManager.AudioRecordingCallback() { override fun onRecordingConfigChanged(c: MutableList<AudioRecordingConfiguration>?) = soon() }, hand)
             println("listening on ${door.port}" + (trouble?.let { ", but: $it" } ?: "")); Log.i(TAG, "up, version ${EarWire.VERSION}, trouble=$trouble")
-            hand.post(look); hand.postDelayed(chores, 5_000)
+            hand.post(look); hand.postDelayed(chores, 60_000)
         }
 
         private val look = object : Runnable { override fun run() { hand.removeCallbacks(this); val more = try { lookout.look(); lookout.busy } catch (e: Exception) { Log.w(TAG, "look", e); true }; if (more) hand.postDelayed(this, 500) } }
@@ -116,9 +116,21 @@ object Ear {
                 hand.postDelayed(this, 10 * 60_000L); if (lookout.busy) return
                 thread(isDaemon = true, name = "chores") {
                     val (code, said) = Shell.run("/system/bin/cmd", "package", "path", APP)
+                    if (code == 0 && said.startsWith("package:")) ahead(said.lineSequence().first())
                     if (code >= 0 && !said.startsWith("package:")) { SystemClock.sleep(20_000); if (!Shell.run("/system/bin/cmd", "package", "path", APP).second.startsWith("package:")) { Log.i(TAG, "the app is gone, so this goes too"); File(HOME).deleteRecursively(); exitProcess(0) } }
                 }
             }
+        }
+
+        /**
+         * After an install Android runs an app's code half by interpreting it, for days, until it has seen what is used and the phone
+         * lies on its charger at night. This asks it once for each version to translate all of it, so that the first tap is as quick
+         * as the hundredth. It takes seconds, while no call is on. [where] is the place of the package, new with each install.
+         */
+        private fun ahead(where: String) {
+            val done = File(HOME, "ahead"); if (runCatching { done.readText() }.getOrNull() == where || lookout.busy) return
+            val (code, said) = Shell.run("/system/bin/cmd", "package", "compile", "-m", "speed", "-f", APP, seconds = 180)
+            Log.i(TAG, "translated ahead: $code ${said.take(80)}"); if (code == 0) done.writeText(where)
         }
 
         override fun quit() { thread { SystemClock.sleep(200); sides?.stop(); desk.finish(); exitProcess(0) } }

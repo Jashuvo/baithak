@@ -314,7 +314,7 @@ class Scribe(private val brain: Brain, private val info: CallInfo, private val t
         for ((what, no) in donts) { val i = t.indexOf(what, ignoreCase = true); if (i < 0 || NOT.containsMatchIn(t.substring(maxOf(0, i - 40), i))) continue; return (t.substring(0, i) + no + " " + t.substring(i).replaceFirstChar(Char::lowercase)).capital() }
         return t
     }
-    internal fun finish(t: String) = denied(Numbers.figures(YOU_S.replace(you(bare(t))) { m -> m.groupValues[1] + VERBS.getValue(m.groupValues[2].lowercase()) })).capital().let { if (it.last() in ".?!।") it else "$it." }
+    internal fun finish(t: String) = denied(Numbers.figures(YOU_S.replace(you(bare(t))) { m -> m.groupValues[1] + VERBS.getValue(m.groupValues[2].lowercase()) })).capital().let { if (it.last() in ".?!।:") it else "$it." }
     private fun owner(t: Task) = when (t.owner) { Owner.ME -> "You"; Owner.THEM -> t.ownerName ?: info.themShort; Owner.BOTH -> "both"; Owner.OTHER -> t.ownerName ?: "someone else" }
 
     private fun alike(a: String, af: List<Int>, b: String, bf: List<Int>) = Text.overlap(Text.content(a), Text.content(b)) + if (af.any { x -> bf.any { kotlin.math.abs(it - x) <= 1 } }) .3 else 0.0

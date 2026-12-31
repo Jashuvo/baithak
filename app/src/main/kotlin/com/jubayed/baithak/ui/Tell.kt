@@ -38,8 +38,15 @@ object Tell {
     fun share(c: Context, call: Call): Float? = (c.applicationContext as com.jubayed.baithak.App).bench.doing?.takeIf { it.call == call.id }?.share
     /** "Writing the notes, 34% · about 9 min left". Below two minutes nobody needs to know. */
     private fun left(c: Context, s: String, d: Bench.Doing) = d.left?.takeIf { it > 1 }?.let { c.getString(R.string.stage_left, s, Said.long(it * 60_000L)) } ?: s
-    /** What a call still waits for, or null when its notes are done. */
-    fun stage(c: Context, call: Call, b: Bench): String? { val d = b.doing?.takeIf { it.call == call.id }; return when {
+    /** What is being done about newer notes for a call that has notes already, or null when nothing is. */
+    fun anew(c: Context, call: Call, b: Bench): String? { if (!call.renewed) return null; val d = b.doing?.takeIf { it.call == call.id }; return if (d == null) c.getString(R.string.anew_wait) else if (b.cooling) c.getString(R.string.stage_cooling) else left(c, c.getString(if (d.what == Bench.What.WORDS) R.string.anew_words else R.string.anew_at, (d.share * 100).toInt()), d) }
+    /** Who wrote the notes, when, and how long that took. */
+    fun by(c: Context, n: com.jubayed.baithak.core.CallNotes, b: Bench): String {
+        val who = if (!n.told) c.getString(R.string.by_rules) else c.getString(R.string.by_model, if (n.made == 0L) c.getString(R.string.by_before) else b.models.called(n.by) ?: n.by); if (n.made == 0L) return who
+        val at = java.time.Instant.ofEpochMilli(n.made).atZone(ZoneId.systemDefault()).toLocalDateTime(); return c.getString(R.string.by_when, who, Said.day(at.toLocalDate(), LocalDate.now()), time(c, at.toLocalTime())) + if (n.told && n.took >= 60) c.getString(R.string.by_took, Said.long(n.took * 1000L)) else ""
+    }
+    /** What a call still waits for, or null when its notes are done or there are notes to read until then. */
+    fun stage(c: Context, call: Call, b: Bench): String? { if (call.renewed) return null; val d = b.doing?.takeIf { it.call == call.id }; return when {
         call.trouble == Bench.NO_MODEL -> c.getString(R.string.stage_model)
         call.trouble == Bench.NO_WORDS -> c.getString(R.string.stage_stuck)
         call.stage == Stage.LIVE && call.id == Live.call -> c.getString(R.string.stage_live)

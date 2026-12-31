@@ -21,7 +21,7 @@ import kotlin.concurrent.thread
  * share, and neither says it aloud.
  */
 object EarWire {
-    const val VERSION = 3
+    const val VERSION = 4
     /** Tried in order from the number the app picked, in case another program holds it. */
     const val TRIES = 8
     private const val HELLO = 0x42744831

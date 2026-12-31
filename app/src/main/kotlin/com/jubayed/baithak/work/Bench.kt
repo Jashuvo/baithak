@@ -16,6 +16,7 @@ import com.jubayed.baithak.core.audio.Echo
 import com.jubayed.baithak.core.brain.Brain
 import com.jubayed.baithak.core.brain.Fuller
 import com.jubayed.baithak.core.brain.Kept
+import com.jubayed.baithak.core.brain.Mend
 import com.jubayed.baithak.core.brain.LlamaServer
 import com.jubayed.baithak.core.brain.Writer
 import com.jubayed.baithak.core.speech.Heard
@@ -23,6 +24,7 @@ import com.jubayed.baithak.core.speech.Known
 import com.jubayed.baithak.core.speech.Recognizer
 import com.jubayed.baithak.core.speech.Sherpa
 import com.jubayed.baithak.core.speech.SpeechModel
+import com.jubayed.baithak.core.speech.Together
 import com.jubayed.baithak.core.speech.WordTimes
 import com.jubayed.baithak.core.voice.ByVoice
 import com.jubayed.baithak.core.voice.VoiceModels
@@ -47,6 +49,8 @@ class Bench(private val app: App) {
     private val hand = Executors.newSingleThreadScheduledExecutor { r -> Thread({ Process.setThreadPriority(PACE); r.run() }, "bench") }
     private var recognizer: Recognizer? = null; private var opened = ""
     private var brain: Brain? = null
+    /** The file that [brain] was opened with: a better model may come while the one before it is still at work. */
+    private var brainOf: File? = null
     private var tidyUp: ScheduledFuture<*>? = null
     @Volatile private var cancel = false
     /** The language model is at work on the notes, which takes some minutes. */
@@ -74,24 +78,27 @@ class Bench(private val app: App) {
     private var idle: List<() -> Unit> = emptyList()
 
     /** Looks for work. Cheap when there is none. */
-    fun wake() { hand.execute { if (app.store.waiting() > 0) WorkJob.plan(app); runCatching { while (!urgent && step()) Unit }.onFailure { Log.e("Baithak", "bench", it); doing = null }; doing = null; if (app.store.waiting() == 0) WorkJob.over(app); if (!Live.on && !urgent && !models.busy) slim(); App.changed(); tidyUp?.cancel(false); tidyUp = hand.schedule({ close() }, 45, TimeUnit.SECONDS); val i = synchronized(this) { idle.also { idle = emptyList() } }; i.forEach { it() } } }
+    fun wake() { hand.execute { if (app.store.waiting() > 0) WorkJob.plan(app); runCatching { while (!urgent && step()) Unit }.onFailure { Log.e("Baithak", "bench", it); doing = null }; doing = null; if (app.store.waiting() == 0) WorkJob.over(app); if (!Live.on && !urgent && !models.busy) slim(); App.changed(); tidyUp?.cancel(false); tidyUp = hand.schedule({ close() }, 45, TimeUnit.SECONDS); lookAgain(); val i = synchronized(this) { idle.also { idle = emptyList() } }; i.forEach { it() } } }
+    private var looks = 0; private var next: ScheduledFuture<*>? = null
+    /** Something still waits though nothing keeps it from being done: whatever stopped it, it is looked at again, a few times and then not until somebody opens the app. */
+    private fun lookAgain() { next?.cancel(false); if (Live.on || urgent || app.store.waiting() == 0) { looks = 0; return }; if (looks++ < 6) next = hand.schedule({ wake() }, 20L * looks, TimeUnit.SECONDS) }
     /** The speech model of an earlier version is packed smaller when there is nothing else to do. It is closed for that: both would not fit beside it. */
     private fun slim() { if (!SpeechModel.BEST.canSlim(models.root)) return; close(); models.slim { if (urgent || Live.on) throw CancellationException() } }
     /** Calls [then] once everything that is waiting now has been done. */
     fun whenIdle(then: () -> Unit) { synchronized(this) { idle = idle + then }; wake() }
     /** The phone is short of memory, or nobody needs the models: they go, and come back when wanted. */
     fun rest() { hand.execute { if (!busy) close() } }
-    private fun close() { recognizer?.close(); recognizer = null; opened = ""; brain?.close(); brain = null }
+    private fun close() { recognizer?.close(); recognizer = null; opened = ""; brain?.close(); brain = null; brainOf = null }
 
     private fun step(): Boolean {
         val s = app.store; val live = app.prefs.live && !weak()
         for (c in s.calls("stage IN ('LIVE','WORDS','NOTES')")) {
             if (c.stage == Stage.LIVE && !live) continue
             if (c.stage != Stage.NOTES) {
-                val row = s.nextWordless(c.id)
+                val rows = next(c); val row = rows.firstOrNull()
                 if (row != null) {
                     if (passed[c.id] == passing(c)) continue
-                    if (try { words(c, row).also { if (it) stumbles.clear() } } catch (e: CancellationException) { throw e } catch (e: Throwable) { stumbled(c, row, e); true }) return true
+                    if (try { words(c, rows).also { if (it) stumbles.clear() } } catch (e: CancellationException) { throw e } catch (e: Throwable) { stumbled(c, row, e); true }) return true
                     continue
                 }
                 if (c.stage == Stage.LIVE) continue
@@ -102,6 +109,19 @@ class Bench(private val app: App) {
             return true
         }
         return false
+    }
+
+    /** The speech model that is used: the one that was chosen, or else the best that is here. */
+    private fun speech(): SpeechModel? = app.prefs.speech?.takeIf(models::has) ?: SpeechModel.entries.firstOrNull(models::has)
+    private var pause: ScheduledFuture<*>? = null
+    /**
+     * What is written down next: stretches of one side that follow each other closely, up to half a minute in all, because more is
+     * understood that way (see [Together]). While the call goes on, a stretch waits a little for the ones that may follow it.
+     */
+    private fun next(c: Call): List<Row> {
+        val all = app.store.wordless(c.id); if (all.isEmpty()) return all; if (speech() != SpeechModel.BEST) return all.take(1); val live = c.id == Live.call; var waits = false
+        val ready = com.jubayed.baithak.core.Who.entries.mapNotNull { w -> val l = all.filter { it.who == w }; val (n, closed) = Together.first(l.map { it.from to it.to }); if (n == 0) null else if (live && !closed && Live.ms - l[n - 1].to < Together.GAP + 1_000) { waits = true; null } else l.take(n) }.minByOrNull { it[0].from }
+        if (ready == null && waits) { pause?.cancel(false); pause = hand.schedule({ wake() }, 2, TimeUnit.SECONDS) }; return ready ?: emptyList()
     }
 
     /** Stretches that could not be written down, one after the other, and how often each was tried; and calls that are left alone until something changes. */
@@ -128,18 +148,19 @@ class Bench(private val app: App) {
     private fun weak(): Boolean = app.getSystemService(BatteryManager::class.java).run { !isCharging && getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) in 1..15 }
 
     /** False when it cannot be done now: no speech model is on the phone. */
-    private fun words(c: Call, row: Row): Boolean {
-        val m = app.prefs.speech?.takeIf(models::has) ?: SpeechModel.entries.firstOrNull(models::has)
+    private fun words(c: Call, rows: List<Row>): Boolean {
+        val m = speech(); val from = rows.first().from; val to = rows.last().to
         if (m == null) { if (c.stage != Stage.LIVE && c.trouble != NO_MODEL) app.store.stage(c.id, c.stage, NO_MODEL); return false }
-        val raw = app.store.raw(c.id); if (!raw.exists()) { app.store.words(row.id, ""); return true }
-        val total = maxOf(1L, c.ms); at(c.id, What.WORDS, (row.from.toFloat() / total).coerceIn(0f, 1f))
+        val raw = app.store.raw(c.id); if (!raw.exists()) { rows.forEach { app.store.words(it.id, "") }; return true }
+        val total = maxOf(1L, c.ms); at(c.id, What.WORDS, (from.toFloat() / total).coerceIn(0f, 1f))
         val terms = app.store.terms(); val key = m.id + terms.hashCode()
         if (opened != key) { recognizer?.close(); recognizer = null; recognizer = m.open(models.root, THREADS, terms.take(40), if (m == SpeechModel.BOTH) Sherpa.BANGLA else null); opened = key }
-        val sound = CallAudio(raw).use { it.read(row.who, row.from * 16, row.to * 16) }
-        val t = android.os.SystemClock.elapsedRealtime(); val said = try { recognizer!!.words(sound).also { if (!Live.on) app.pace.wrote(row.to - row.from, android.os.SystemClock.elapsedRealtime() - t) } } catch (e: Exception) { Log.w("Baithak", "words: $e"); Heard.NOTHING }
+        val sound = CallAudio(raw).use { it.read(rows[0].who, from * 16, to * 16) }
+        val t = android.os.SystemClock.elapsedRealtime(); val said = try { recognizer!!.words(sound).also { if (!Live.on) app.pace.wrote(to - from, android.os.SystemClock.elapsedRealtime() - t) } } catch (e: Exception) { Log.w("Baithak", "words: $e"); Heard.NOTHING }
         // Spelt the way the owner spells it; every word keeps the moment it was said.
-        val put = runCatching { known(terms).on(Fixes(app.store.fixes()).on(said.text)) }.getOrElse { app.pace.trouble(it); said.text }; val length = (row.to - row.from).toInt()
-        app.store.words(row.id, put, runCatching { WordTimes.write(if (put == said.text) said.starts else WordTimes.fit(WordTimes.split(said.text), said.starts, put, length)) }.getOrNull()); return true
+        val put = runCatching { known(terms).on(Fixes(app.store.fixes()).on(said.text)) }.getOrElse { app.pace.trouble(it); said.text }; val length = (to - from).toInt()
+        val starts = runCatching { if (put == said.text) said.starts else WordTimes.fit(WordTimes.split(said.text), said.starts, put, length) }.getOrDefault(IntArray(0))
+        Together.share(put, starts, rows.map { (it.from - from).toInt() to (it.to - from).toInt() }).forEachIndexed { i, (t, s) -> app.store.words(rows[i].id, t, WordTimes.write(s)) }; return true
     }
 
     private var spelling: Pair<List<String>, Known>? = null
@@ -196,7 +217,7 @@ class Bench(private val app: App) {
     /** Opens a call that was stopped so that more can be added to it, once whatever is being done with it is over. False when its sound is no longer here. */
     fun goOn(call: Long, ear: String?): Boolean {
         cancel = true; urgent = true
-        return hand.submit(java.util.concurrent.Callable { try { val s = app.store; val c = s.call(call); if (c == null || c.stage == Stage.LIVE || !unpack(call)) false else { s.goOn(call, ear, s.raw(call).length() / 4); true } } catch (e: Exception) { Log.w("Baithak", "going on with call $call: $e"); false } finally { urgent = false } }).get().also { wake() }
+        return hand.submit(java.util.concurrent.Callable { try { val s = app.store; val c = s.call(call); if (c == null || c.stage == Stage.LIVE || !unpack(call)) false else { app.prefs.tries("mended:$call", 0); s.goOn(call, ear, s.raw(call).length() / 4); true } } catch (e: Exception) { Log.w("Baithak", "going on with call $call: $e"); false } finally { urgent = false } }).get().also { wake() }
     }
 
     /** On loudspeaker, the others' words that came back through the owner's microphone are taken out. */
@@ -210,13 +231,14 @@ class Bench(private val app: App) {
     fun fullerNow(most: Int = 4) { hand.execute { val s = app.store; val by = models.brain?.nameWithoutExtension ?: return@execute; s.calls("stage='READY' AND began>?", System.currentTimeMillis() - 30L * 86_400_000).take(most).filter { c -> s.notes(c.id)?.let { it.by != by } == true }.forEach { s.stage(it.id, Stage.NOTES) } }; wake() }
 
     private fun notes(call: Call) {
+        if (app.store.call(call.id)?.stage == Stage.NOTES) at(call.id, What.NOTES, 0f)
         echoes(call); voices(call); if (urgent) return; val c = app.store.call(call.id) ?: return
         val s = app.store; if (doing?.let { it.call == c.id && it.what == What.NOTES } != true) at(c.id, What.NOTES, 0f); cancel = false
-        val said = s.transcript(c.id); s.lanes(c.id, lanes(s.rows(c.id), c.ms))
+        var said = s.transcript(c.id); s.lanes(c.id, lanes(s.rows(c.id), c.ms))
         if (said.sumOf { it.text.length } < 12) { s.stage(c.id, Stage.EMPTY); s.raw(c.id).let { if (it.exists()) { Sound.pack(it, s.sound(c.id)); it.delete() } }; return }
         val jots = s.jots(c.id).lines().map(String::trim).filter(String::isNotEmpty)
-        val draft = rules(c, said, jots)
-        val first = models.brain?.takeIf { app.prefs.fuller }; var best = draft; var stopped = false; var sofar: CallNotes? = null; val key = "brain:${c.id}"
+        var draft = rules(c, said, jots)
+        val first = models.brain?.takeIf { app.prefs.fuller }; val from = android.os.SystemClock.elapsedRealtime(); var best = draft; var stopped = false; var sofar: CallNotes? = null; val key = "brain:${c.id}"
         if (first != null) {
             var f: File = first
             if (Live.on) { later += c.id; return }
@@ -231,7 +253,14 @@ class Bench(private val app: App) {
                     brain?.close(); brain = null; f = other; name = f.nameWithoutExtension; app.prefs.tries(key, 0)
                 }
                 app.prefs.tries(key, app.prefs.tries(key) + 1)
-                var got: CallNotes? = null; fuller = true; try { got = think(c, f) { b -> Writer.write(Kept(gently(b), half(c.id), name), c.info, said, draft, jots, name, soon = { n -> sofar = n; if (c.title == null) s.sofar(c.id, n) }) { p -> look(p); at(c.id, What.NOTES, p); !cancel && !urgent && !Live.on } } } finally { fuller = false }
+                var got: CallNotes? = null; fuller = true; try { got = think(c, f) { b ->
+                    val held = Kept(gently(b), half(c.id), name); fun on(p: Float): Boolean { at(c.id, What.NOTES, p); return !cancel && !urgent && !Live.on }
+                    // First the words that were misheard, once for each call, where the graphics chip reads it all in seconds. The notes are then written from the better ones.
+                    // Only the bigger model knows enough for it: the smaller one finds next to nothing, and turns in circles.
+                    val first = if (f.name == Fuller.better.files.single() && (b as? Chip)?.gpu == true && app.prefs.tries("mended:${c.id}") == 0) .08f else 0f
+                    if (first > 0) mended(c.id, held, said) { on(it * first) }?.let { if (it > 0) { said = s.transcript(c.id); draft = rules(c, said, jots) } }
+                    Writer.write(held, c.info, said, draft, jots, name, soon = { n -> sofar = n; if (c.title == null) s.sofar(c.id, n) }) { p -> look(p); on(first + p * (1 - first)) }
+                } } finally { fuller = false }
                 // The model's program was stopped, not this app: what it has answered is kept, so it is started again for the rest.
                 if (got == null) { Thread.sleep(3_000); continue }; best = got
                 if (Live.on && !best.told) { app.prefs.tries(key, 0); later += c.id; return }; if (cancel && !best.told) { app.prefs.tries(key, 0); return }
@@ -239,11 +268,21 @@ class Bench(private val app: App) {
             }
             // The topics it did find are worth more than none, and "Try again" goes on from there.
             if (stopped) sofar?.let { best = it.copy(tasks = draft.tasks) }
-            app.prefs.tries(key, 0); app.prefs.tries("$key:far", 0); if (best.told && f.parentFile?.name in listOf(Fuller.better.id, Fuller.pack.id)) models.settled()
+            app.prefs.tries(key, 0); app.prefs.tries("$key:far", 0); if (best.told && f.parentFile?.name in listOf(Fuller.better.id, Fuller.pack.id)) models.settled(f)
         }
-        s.notes(c.id, best); if (!stopped) half(c.id).deleteRecursively(); if (stopped && said.size > 12) s.stage(c.id, Stage.READY, NO_ROOM)
+        best = best.copy(made = System.currentTimeMillis(), took = ((android.os.SystemClock.elapsedRealtime() - from) / 1000).toInt())
+        s.notes(c.id, best); if (c.renewed && best.told) s.fresh(c.id); if (!stopped) half(c.id).deleteRecursively(); if (stopped && said.size > 12) s.stage(c.id, Stage.READY, NO_ROOM)
         val raw = s.raw(c.id); if (raw.exists()) { if (app.prefs.keepDays == 0 || Sound.pack(raw, s.sound(c.id))) raw.delete() }
-        CallService.ready(app, c.id)
+        if (!c.renewed) CallService.ready(app, c.id)
+    }
+
+    /** Has the notes model put right what the speech model misheard; every word keeps the moment it was said. How many lines changed, or null when it was stopped. */
+    private fun mended(call: Long, b: Brain, said: List<com.jubayed.baithak.core.Utterance>, step: (Float) -> Boolean): Int? {
+        var over = false; val fixes = Mend.find(b, said) { p -> step(p).also { if (!it) over = true } }; if (over) return null
+        var n = 0
+        if (fixes.isNotEmpty()) for (r in app.store.rows(call)) { val t = r.text ?: continue; val put = Mend.put(t, fixes); if (put == t) continue; n++
+            app.store.words(r.id, put, WordTimes.write(runCatching { WordTimes.fit(WordTimes.split(t), WordTimes.read(r.starts), put, (r.to - r.from).toInt()) }.getOrDefault(IntArray(0)))) }
+        app.prefs.tries("mended:$call", 1); return n
     }
 
     /** The notes that need no model, in a second or two. */
@@ -270,7 +309,7 @@ class Bench(private val app: App) {
      * then it counts as one that cannot: should the whole phone give in over it, the next try goes the other way.
      */
     private fun ready(file: File): Brain {
-        brain?.let { return it }
+        brain?.let { if (brainOf == file) return it; it.close(); brain = null }; brainOf = file
         if (!file.name.endsWith(Fuller.CHIP)) { val dir = File(app.applicationInfo.nativeLibraryDir); app.pace.engine = "llama"; return LlamaServer(File(dir, "libllama_server.so"), dir, file, File(app.cacheDir, "brain.sock"), THREADS, 6_144, { wire(it) }).also { brain = it } }
         here = "$phone ${file.name}"; val how = app.prefs.chip.takeIf { it.startsWith("$here ") }?.substringAfterLast(' ')
         if (how == null || how == "gpu") {
@@ -310,7 +349,7 @@ class Bench(private val app: App) {
             try {
                 if (unpack(call)) CallAudio(s.raw(call)).use { a ->
                     val spans = ArrayList<com.jubayed.baithak.core.audio.Span>(); cancel = false; at(call, What.WORDS, 0f)
-                    if (com.jubayed.baithak.core.audio.CallListener.again(a, models.meter(Listening.NEAR), models.meter(), { p -> at(call, What.WORDS, p * .2f); !cancel }, spans::add) && spans.isNotEmpty()) s.heardAgain(call, spans.sortedBy { it.from })
+                    if (com.jubayed.baithak.core.audio.CallListener.again(a, models.meter(Listening.NEAR), models.meter(), { p -> at(call, What.WORDS, p * .2f); !cancel }, spans::add) && spans.isNotEmpty()) { app.prefs.tries("mended:$call", 0); s.heardAgain(call, spans.sortedBy { it.from }) }
                 }
             } catch (e: Exception) { Log.w("Baithak", "hearing call $call again: $e") }
         }
@@ -318,7 +357,7 @@ class Bench(private val app: App) {
     }
 
     /** Writes the notes again: after a correction, or with another model. */
-    fun again(call: Long, words: Boolean) { hand.execute { if (words) app.store.forgetWords(call); app.store.stage(call, if (words) Stage.WORDS else Stage.NOTES) }; wake() }
+    fun again(call: Long, words: Boolean) { hand.execute { if (words) { app.prefs.tries("mended:$call", 0); app.store.forgetWords(call) }; app.store.stage(call, if (words) Stage.WORDS else Stage.NOTES) }; wake() }
 
     /** Sound older than the owner wants to keep goes; the words and the notes stay. */
     fun sweep() = hand.execute {

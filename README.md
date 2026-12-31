@@ -33,7 +33,7 @@ All people, calls and figures in the pictures are made up.
 
 ## Installing
 
-1. Download `Baithak-3.4.apk` from [Releases](../../releases) on the phone and open it. Android asks whether to allow apps from this source.
+1. Download `Baithak-3.5.apk` from [Releases](../../releases) on the phone and open it. Android asks whether to allow apps from this source.
 2. Open Baithak and tap **Begin**. It walks you through Wireless debugging and the download of a speech model.
 3. Take the second download too, the language model: it is what sorts a call into its topics or steps. Without it you get sentences picked from the call.
 4. Make a call. When it ends, the notes are there a little later. How long that takes depends on the phone: the graphics chip writes them where that works, else the processor, and a phone that gets warm is given a break. You can close the app meanwhile, it goes on by itself.
@@ -44,9 +44,9 @@ It can't be on Google Play, whose rules forbid recording calls this way.
 
 ## How well it does
 
-- **Words:** 12.6% of words differ from the human transcript on ten real company calls straight from the line, 18.3% when the phone lies on a table on loudspeaker, 33.1% across a room.
+- **Words:** 12.6% of words differ from the human transcript on ten real company calls straight from the line, 18.3% when the phone lies on a table on loudspeaker, 33.1% across a room. That is each sentence heard alone; since version 3.5 neighbouring sentences are heard together, which takes about one mistake in six away on loudspeaker.
 - **Who said it**, once you turn it on in Settings: 93%, 86% and 81% of words go to the right person on the same calls, with five to seven people talking.
-- **Notes:** a language model on the phone (Gemma 4 E4B, or E2B where there is less memory) reads the whole call and writes one document: its main topics, decisions and to-dos, or step by step what somebody showed. You can save it as a PDF. Every name, figure, day and command is held against what was said. On messy meetings it still leaves gaps. Without it, sentences are picked from the call by rules, which is thin for anything longer than a short call.
+- **Notes:** a language model on the phone (Gemma 4 E4B, or E2B where there is less memory) reads the whole call and writes one document: its main topics, decisions and to-dos, or step by step what somebody showed. You can save it as a PDF. The bigger one first puts right what was misheard, like "km installed" for KVM installed. Every name, figure, day and command is held against what was said, and each call says which model wrote its notes, and when. On messy meetings it still leaves gaps. Without it, sentences are picked from the call by rules, which is thin for anything longer than a short call.
 
 Measured on a computer. [Inside Baithak](docs/INSIDE.md) says how, and what was compared.
 

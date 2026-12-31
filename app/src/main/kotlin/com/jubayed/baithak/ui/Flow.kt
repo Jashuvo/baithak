@@ -22,7 +22,8 @@ import kotlin.math.min
  * One piece of a [Flow]. [id] says which piece it is and never changes; [data] is all that is drawn in it, so a piece
  * whose data is the same is left alone. [kind] says which views can stand in for each other.
  */
-class Cell(val kind: String, val id: Any, val data: Any?, val sticks: Boolean = false, val make: (Context) -> View, val bind: (View) -> Unit = {})
+/** [joined]: one of several that make up a block of one color. A new one comes out from under the one above it, so that the block grows instead of coming apart. */
+class Cell(val kind: String, val id: Any, val data: Any?, val sticks: Boolean = false, val joined: Boolean = false, val make: (Context) -> View, val bind: (View) -> Unit = {})
 
 /** A piece that takes the whole width of the screen, on a tablet too. */
 interface Broad
@@ -45,10 +46,14 @@ class Flow(context: Context) : ViewGroup(context) {
     var stickAt = 0; set(v) { if (field != v) { field = v; requestLayout() } }
     /** Told after every move: how far the first piece has gone up, or a large number once it is out of sight. */
     var moved: ((Int) -> Unit)? = null
+    /** Told how far a finger, or its swing, has just moved the list: below 0 towards its end. */
+    var went: ((Int) -> Unit)? = null
     /** Told when a finger takes hold. */
     var taken: (() -> Unit)? = null
     /** Stays at the end when something is added there, as long as the end is in sight. */
     var follows = false
+    /** What is there first comes up one after the other, once. */
+    var rises = false
     /** The widest a line gets. On a tablet the rest is margin. */
     var widest = dp(680)
 
@@ -75,10 +80,11 @@ class Flow(context: Context) : ViewGroup(context) {
         remeasure(); fill(); requestLayout(); invalidate(); moved?.invoke(gone())
         if (were != null) for (h in held.values) { val v = h.view; val was = were[h.cell.id]; v.animate().cancel()
             if (was != null) { val d = was - v.top; if (abs(d) > 1 && abs(d) < height) { v.translationY = d; v.animate().translationY(0f).setStartDelay(0).setDuration(340).setInterpolator(Ease.OUT) } else v.translationY = 0f; if (v.alpha != 1f) v.animate().alpha(1f) }
+            else if (h.cell.joined) { v.alpha = 1f; v.translationZ = -1f; v.translationY = -v.height.toFloat(); v.animate().translationY(0f).setStartDelay(0).setDuration(340).setInterpolator(Ease.OUT).withEndAction { v.translationZ = 0f } }
             else { v.alpha = 0f; v.translationY = px(10); v.animate().alpha(1f).translationY(0f).setStartDelay(70).setDuration(320).setInterpolator(Ease.OUT) } }
     }
     private fun leave(v: View, kind: String) { leaving += v; v.isPressed = false; v.animate().cancel(); v.animate().alpha(0f).setStartDelay(0).setDuration(90).setInterpolator(Ease.OUT).withEndAction { leaving -= v; put(v, kind) } }
-    private fun put(v: View, kind: String) { v.animate().cancel(); v.alpha = 1f; v.translationY = 0f; v.isPressed = false; if (v.parent === this) removeViewInLayout(v); spare.getOrPut(kind) { ArrayDeque() }.let { if (it.size < 12) it.addLast(v) }; invalidate() }
+    private fun put(v: View, kind: String) { v.animate().cancel(); v.alpha = 1f; v.translationY = 0f; v.translationZ = 0f; v.scaleX = 1f; v.scaleY = 1f; v.isPressed = false; if (v.parent === this) removeViewInLayout(v); spare.getOrPut(kind) { ArrayDeque() }.let { if (it.size < 12) it.addLast(v) }; invalidate() }
 
     /** The view that shows [id] now, if it is on the screen. */
     fun view(id: Any): View? = held[id]?.view
@@ -100,7 +106,8 @@ class Flow(context: Context) : ViewGroup(context) {
     /** When the room at the top changes, the list goes along, instead of slipping under what now stands there. */
     override fun setPadding(l: Int, t: Int, r: Int, b: Int) { val d = t - paddingTop; if (l == paddingLeft && r == paddingRight && b == paddingBottom && d == 0) return; super.setPadding(l, t, r, b); if (d != 0 && height > 0 && held.isNotEmpty()) { anchorTop += d; requestLayout() } }
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h))
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { if (width == 0 || height == 0) return; if (held.isEmpty() && anchor == 0) anchorTop = paddingTop; if (changed && follows && ended && aim == null && cells.isNotEmpty()) aim = cells.size - 1 to paddingTop; if (aim != null) aim!!.let { (i, y) -> aim = null; anchor = i.coerceIn(0, max(0, cells.size - 1)); anchorTop = y }; remeasure(); fill(); moved?.invoke(gone()) }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { if (width == 0 || height == 0) return; if (held.isEmpty() && anchor == 0) anchorTop = paddingTop; if (changed && follows && ended && aim == null && cells.isNotEmpty()) aim = cells.size - 1 to paddingTop; if (aim != null) aim!!.let { (i, y) -> aim = null; anchor = i.coerceIn(0, max(0, cells.size - 1)); anchorTop = y }; remeasure(); fill(); moved?.invoke(gone()); if (rises && held.isNotEmpty()) rise() }
+    private fun rise() { rises = false; if (!Ease.on) return; held.values.sortedBy { it.index }.take(14).forEachIndexed { k, h -> h.view.apply { alpha = 0f; translationY = px(30); scaleX = .97f; scaleY = .97f; animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(k * 34L).setDuration(520).setInterpolator(Ease.OUT) } } }
     private var aim: Pair<Int, Int>? = null
 
     /** Puts pieces from the anchor down and up until the screen is full, and takes in what has left it. */
@@ -145,7 +152,7 @@ class Flow(context: Context) : ViewGroup(context) {
         val step = dy.coerceIn(-height, height); val a = held[cells[anchor].id]; val b = held.values.filter { !stuck(it) }.maxByOrNull { it.index }; val wasA = a?.view?.top ?: 0; val wasB = b?.view?.top ?: 0; anchorTop += step; fill()
         fun still(h: Held?) = h != null && held[h.cell.id] === h && !stuck(h)
         val done = if (still(a)) a!!.view.top - wasA else if (still(b)) b!!.view.top - wasB else step
-        if (done != 0) { moved?.invoke(gone()); invalidate() }; return done
+        if (done != 0) { moved?.invoke(gone()); went?.invoke(done); invalidate() }; return done
     }
 
     // Moving by hand

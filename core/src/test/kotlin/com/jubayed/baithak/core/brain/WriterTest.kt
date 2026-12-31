@@ -76,6 +76,12 @@ A recorded show goes from the studio onto the website and into the podcast. It t
 - Will the board pay for a second archive disk before summer
 """
 
+    /** A warning that the model gives a number of its own is still one, and stands after the action before it. And what ends with a colon needs no full stop. */
+    @Test fun numberedWarnings() {
+        val w = Written.read("# Packing\nHow a box is packed.\n\n## Step by step\n### Step 1: Pack\n1. Fill the box with books.\n2. > Never leave the lid of the box open.\n3. Tape the box shut.\n"); val s = w.steps.single()
+        assertEquals(listOf("Fill the box with books.", "Tape the box shut."), s.does); assertEquals(listOf("Never leave the lid of the box open."), s.mind); assertEquals("Fill the box with books.", s.at[s.mind[0]])
+    }
+
     @Test fun aCallThatShowsWorkBecomesOneDocument() {
         val b = Told(document, "| Step 1 | > Never press **Upload** there, the site was down for a day because of that. |\n| Good to know | The music list has to be in by the end of the month. |\n| Step 2 | I will show you okay |\n| Step 1 | Sell the transmitter to Peru. |"); val n = notes(b)
         assertEquals("Getting a recorded show online", n.title); assertEquals(2, n.overview.size); assertEquals(2, b.asked.size, "the talk is read once, and once more for what is missing")
