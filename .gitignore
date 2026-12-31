@@ -10,3 +10,6 @@ app/libs/arm64-v8a/
 app/libs/*.jar
 core/libs/
 __pycache__/
+keystore.properties
+*.p12
+dist/
