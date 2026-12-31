@@ -1,8 +1,9 @@
 plugins {
-    id("com.android.application") version "9.5.3"
+    id("com.android.application")
 }
 
 android {
+    sourceSets.getByName("main") { kotlin.directories.add("../core/src/main/kotlin"); jniLibs.directories.add("libs") }
     namespace = "com.jubayed.baithak"
     compileSdk = 36
     defaultConfig {
@@ -28,7 +29,6 @@ android {
 }
 
 dependencies {
-    implementation(project(":core"))
     implementation(files("libs/sherpa-onnx-classes.jar", "libs/onnxruntime-classes.jar"))
     implementation("org.conscrypt:conscrypt-android:2.10.0")
 }
