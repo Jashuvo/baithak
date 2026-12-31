@@ -1,18 +1,70 @@
+![Baithak: your calls, turned into notes, on your phone](docs/pictures/banner.png)
+
 # Baithak
 
-Notes of your calls, made on your phone and kept there.
+[![Latest release](https://img.shields.io/github/v/release/Jashuvo/baithak)](https://github.com/Jashuvo/baithak/releases/latest) ![Android: 12+](https://img.shields.io/badge/Android-12%2B-3ddc84) ![AI: on device](https://img.shields.io/badge/AI-on%20device-fec22d) ![license: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)
+
+**[Download the APK](../../releases/latest)** · [What you get](#what-you-get) · [How it works](#how-it-works) · [Privacy](#privacy) · [Questions](#questions) · [Inside Baithak](docs/INSIDE.md)
 
 Baithak is an Android app that listens to a call you are in, from WhatsApp, Telegram, Messenger or any other calling app, writes down what is said, and turns it into notes: the main topics with what came of each, decisions, to-dos with their days, and open questions. When somebody shows how something is done, the notes become instructions: the tools and where to find them, what you need first, every step with its commands and field names, and what to do when something goes wrong. The words, the voices and the notes are all worked out on the phone. There is no account, no server and no tracking. বৈঠক (*boithok*) is Bangla for sitting together to talk.
 
+## What you get
+
+| After a call | |
+|---|---|
+| **Main topics** | what was talked about, and what came of each |
+| **Decisions and to-dos** | with their days, and a list of to-dos across calls |
+| **Open questions** | what nobody answered |
+| **Step by step** | when somebody shows how something is done: tools, what you need first, each step with commands and field names, what to do when it goes wrong |
+| **Transcript** | every word, your side and theirs |
+| **PDF** | the notes, to save and share |
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[A call in WhatsApp, Telegram,<br>Messenger or another app] --> B[Small helper started through<br>Wireless debugging]
+  B --> C[Words written down<br>on the phone]
+  C --> D[Language model on the phone<br>writes the notes]
+  D --> E[Checked against<br>what was said]
+  E --> F[Notes, to-dos, PDF]
+```
+
+Your side and theirs are kept on two separate channels. [Inside Baithak](docs/INSIDE.md) has the details.
+
+## Screenshots
+
+### Notes and transcript
+
 ![A long call being sorted, its main topics, a short work call, and every word](docs/pictures/1-calls-and-notes.png)
+
+### Step by step
 
 ![Somebody shows how something is done: the tools, the steps with their commands and warnings, what to do when it goes wrong, and the PDF](docs/pictures/4-step-by-step.png)
 
+### While you call
+
 ![A running call, a group call, saying who is in it, and a rule for each app](docs/pictures/2-running-and-group-calls.png)
+
+### By night
 
 ![By night: the calls, the to-dos, a person, and how it runs on the phone](docs/pictures/3-by-night.png)
 
 All people, calls and figures in the pictures are made up.
+
+## Questions
+
+**Does anything leave my phone?** No. The internet is used to download the models you choose. See [Privacy](#privacy).
+
+**Do the others know they are recorded?** Not from Baithak. Ask them first.
+
+**Why is it not on Google Play?** Its rules forbid recording calls this way.
+
+**Does it work with normal phone calls?** It can, once you turn it on. It is off by default, and some phones give only one side or nothing.
+
+**Does it understand Bangla?** Speech in Bangla is hardly tested. The figures below are for English.
+
+**My phone only gives my side.** The calling app may mark its sound as not to be recorded, and Baithak does not get round that. Please [open an issue](../../issues/new/choose) with your phone, Android version and app.
 
 ## Before you use it
 
