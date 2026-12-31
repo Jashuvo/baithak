@@ -131,6 +131,8 @@ class Bench(private val app: App) {
     /** What a call that is half done needs to go on: the voices as far as they were sorted, and what the model has said. */
     private fun half(call: Long) = File(app.filesDir, "half/$call")
     val busy get() = doing != null
+    /** The sound of a call whose notes are done is being made small. */
+    @Volatile var packing = false; private set
     private var idle: List<() -> Unit> = emptyList()
 
     /** Looks for work. Cheap when there is none. */
@@ -329,8 +331,12 @@ class Bench(private val app: App) {
         }
         best = best.copy(made = System.currentTimeMillis(), took = ((android.os.SystemClock.elapsedRealtime() - from) / 1000).toInt())
         s.notes(c.id, best); app.prefs.tries("now:${c.id}", 0); if (c.renewed && best.told) s.fresh(c.id); if (!stopped) half(c.id).deleteRecursively(); if (stopped && said.size > 12) s.stage(c.id, Stage.READY, NO_ROOM)
-        val raw = s.raw(c.id); if (raw.exists()) { if (app.prefs.keepDays == 0 || Sound.pack(raw, s.sound(c.id))) raw.delete() }
         if (!c.renewed) CallService.ready(app, c.id)
+        // The notes are there. Packing a recording of hours takes minutes, and the notification says that and no longer "Making the notes, 99%".
+        val raw = s.raw(c.id); if (raw.exists()) {
+            doing = null; way = null; packing = true; App.changed()
+            try { if (app.prefs.keepDays == 0 || Sound.pack(raw, s.sound(c.id))) raw.delete() } finally { packing = false }
+        }
     }
 
     /** Has the notes model put right what the speech model misheard; every word keeps the moment it was said. How many lines changed, or null when it was stopped. */

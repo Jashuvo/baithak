@@ -120,7 +120,7 @@ class CallService : Service() {
                 val d = app.bench.doing; val c = d?.let { app.store.call(it.call) }; val hold = app.bench.held; val cool = app.bench.cooling
                 // Whose notes these are: a name, or else what the call is about, once that is known.
                 val name = c?.name ?: c?.title; val left = d?.left?.let { if (it > 1) getString(R.string.time_left, Said.long(it * 60_000L)) else getString(R.string.time_soon) }
-                b.setContentTitle(getString(if (hold) R.string.work_held else when (d?.what) { null -> R.string.work_ready; Bench.What.NOTES -> R.string.work_notes; Bench.What.VOICES -> R.string.work_voices; Bench.What.WORDS -> R.string.work_words }))
+                b.setContentTitle(getString(if (hold) R.string.work_held else when (d?.what) { null -> if (app.bench.packing) R.string.work_packing else R.string.work_ready; Bench.What.NOTES -> R.string.work_notes; Bench.What.VOICES -> R.string.work_voices; Bench.What.WORDS -> R.string.work_words }))
                 b.setContentText(listOfNotNull(name, if (hold) getString(R.string.work_held_text) else if (cool) getString(R.string.stage_cooling) else left).joinToString("  ·  ")).setShowWhen(false)
                 // Between two calls there is nothing to follow, and nothing stands beside the clock.
                 if (d != null) { val far = (d.share * 100).toInt().coerceIn(0, 99); b.setSubText("$far%"); LiveUpdate.way(b, this, far, d.parts); LiveUpdate.of(b, if (hold) getString(R.string.live_paused) else "$far%") }
