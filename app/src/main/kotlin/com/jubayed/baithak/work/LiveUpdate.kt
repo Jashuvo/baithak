@@ -38,13 +38,10 @@ object LiveUpdate {
         val old = b.setColorized(true).build(); return if (old.hasPromotableCharacteristics()) old else b.setColorized(false).build()
     }
 
-    /** How far a call is on the whole way to its notes, 0 to 100: writing down the words takes about as long as making the notes of them. */
-    fun far(what: Bench.What, share: Float): Int { val (from, long) = when (what) { Bench.What.WORDS -> 0 to WAY[0]; Bench.What.VOICES -> WAY[0] to WAY[1]; Bench.What.NOTES -> WAY[0] + WAY[1] to WAY[2] }; return (from + long * share.coerceIn(0f, 1f)).toInt() }
-    /** That way as a line with a stretch for each step. */
-    fun way(b: Notification.Builder, c: Context, far: Int) {
+    /** The way to the notes as a line, [far] of 100 done, with a stretch for each step: as long as that step takes. */
+    fun way(b: Notification.Builder, c: Context, far: Int, parts: List<Int>) {
         if (!here) { b.setProgress(100, far, false); return }
         val hue = intArrayOf(R.color.thread_0, R.color.thread_1, R.color.thread_2)
-        b.setStyle(Notification.ProgressStyle().setProgressSegments(WAY.mapIndexed { i, n -> Notification.ProgressStyle.Segment(n).setColor(c.getColor(hue[i])) }).setProgress(far))
+        b.setStyle(Notification.ProgressStyle().setProgressSegments(parts.mapIndexed { i, n -> Notification.ProgressStyle.Segment(n).setColor(c.getColor(hue[i % 3])) }).setProgress(far))
     }
-    private val WAY = intArrayOf(40, 10, 50)
 }

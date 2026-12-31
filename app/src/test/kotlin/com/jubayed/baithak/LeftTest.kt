@@ -74,7 +74,7 @@ class LeftTest {
 
     /** The job that Android calls after a while takes up what waits, and says when there is no more. */
     @Test fun androidComesBackForIt() {
-        val id = left("release-call.tsv", 3); WorkJob.plan(app); assertNotNull(app.getSystemService(JobScheduler::class.java).getPendingJob(5)); val job = Robolectric.buildService(WorkJob::class.java).create().get()
+        val id = left("release-call.tsv", 3); WorkJob.plan(app, true); assertNotNull(app.getSystemService(JobScheduler::class.java).getPendingJob(5)); val job = Robolectric.buildService(WorkJob::class.java).create().get()
         assertTrue(job.onStartJob(null)); wait("the notes") { app.store.call(id)!!.stage == Stage.READY && !app.bench.busy }; wait("the job going") { app.getSystemService(JobScheduler::class.java).getPendingJob(5) == null }
     }
 }

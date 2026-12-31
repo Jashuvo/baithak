@@ -31,7 +31,7 @@ class CallService : Service() {
     private val jobs = AtomicInteger()
     private var held = 0L
     /** While there is work the phone stays awake for it, however long it takes. */
-    private val watch = { show(); val t = android.os.SystemClock.elapsedRealtime(); if (app.bench.busy && t - held > 20 * 60_000L) { held = t; awake.acquire(3 * 3_600_000L) } }
+    private val watch = { show(); val t = android.os.SystemClock.elapsedRealtime(); if (app.bench.held && !Live.on) { if (awake.isHeld) awake.release() } else if (app.bench.busy && (!awake.isHeld || t - held > 20 * 60_000L)) { held = t; awake.acquire(3 * 3_600_000L) } }
     /** The call itself keeps the phone awake; writing the notes after it, with the screen off, needs this. */
     private val awake by lazy { getSystemService(android.os.PowerManager::class.java).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "baithak:notes").apply { setReferenceCounted(false) } }
 
@@ -55,6 +55,8 @@ class CallService : Service() {
             MARK -> { Live.call?.let { app.store.mark(it, Live.ms) }; job(own = true) {} }
             PAUSE -> job(own = true) { app.listening.pause(!Live.paused) }
             STOP -> job(own = true) { app.listening.stop() }
+            HOLD -> { app.bench.held = true; job(own = true) {} }
+            GO -> { app.bench.held = false; job {} }
             WORK -> job {}
         }
         return START_STICKY
@@ -72,7 +74,7 @@ class CallService : Service() {
         val run = Runnable { try { work() } catch (e: Exception) { android.util.Log.e("Baithak", "service", e) } finally { done() } }
         if (own) Thread(run, "service").start() else hand.execute(run)
     }
-    private fun done() { app.bench.whenIdle { App.main.post { if (jobs.decrementAndGet() <= 0 && !Live.on) { app.bench.sweep(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() } else show() } } }
+    private fun done() { app.bench.whenIdle { App.main.post { if (jobs.decrementAndGet() <= 0 && !Live.on) { app.bench.sweep(); if (app.bench.held && app.store.waiting() > 0) { show(); stopForeground(STOP_FOREGROUND_DETACH) } else stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() } else show() } } }
 
     private fun front(mic: Boolean) {
         val type = when { Build.VERSION.SDK_INT < 34 -> if (mic && Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0; mic -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE; else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE }
@@ -90,14 +92,15 @@ class CallService : Service() {
     }
     private fun unask() { Live.asking = null; Live.again = null; Live.fresh = false; getSystemService(NotificationManager::class.java).cancel(ASK_ID) }
 
-    private var shown = ""
+    private var shown = ""; private var early = false
     /** Redrawn only when its words change: a call lasts long and every update costs. */
-    private fun show() { val n = note(); val k = "${n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)}|${n.extras.getCharSequence(Notification.EXTRA_TITLE)}|${n.extras.getCharSequence(Notification.EXTRA_TEXT)}|${n.actions?.size}|${Live.paused}|${n.extras.getInt(Notification.EXTRA_PROGRESS)}"; if (k != shown) { shown = k; getSystemService(NotificationManager::class.java).notify(ID, n) } }
+    private fun show() { if (early && (Live.on || app.bench.busy)) { front(Live.on && Live.source == Source.MIC); return }; val n = note(); val k = "${n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT)}|${n.extras.getCharSequence(Notification.EXTRA_TITLE)}|${n.extras.getCharSequence(Notification.EXTRA_TEXT)}|${n.actions?.size}|${Live.paused}|${n.extras.getInt(Notification.EXTRA_PROGRESS)}"; if (k != shown) { shown = k; getSystemService(NotificationManager::class.java).notify(ID, n) } }
 
     private fun note(): Notification {
         val live = Live.call?.let(app.store::call)
         val b = Notification.Builder(this, if (live != null) App.CALL else App.QUIET).setSmallIcon(R.drawable.ic_note).setColor(getColor(R.color.thread_0)).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open(this, live?.id)).setVisibility(Notification.VISIBILITY_PRIVATE)
-        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        // Looking whether there is anything to do takes a moment and is nobody's concern: Android shows it only if it goes on.
+        early = live == null && !app.bench.busy && !app.bench.held; b.setForegroundServiceBehavior(if (early) Notification.FOREGROUND_SERVICE_DEFERRED else Notification.FOREGROUND_SERVICE_IMMEDIATE)
         fun act(label: Int, action: String) { b.addAction(Notification.Action.Builder(null, getString(label), send(this, action)).build()) }
         when {
             live != null -> {
@@ -114,11 +117,14 @@ class CallService : Service() {
             }
             app.bench.models.fetch is Models.Fetch.Going && !app.bench.busy -> { val f = app.bench.models.fetch as Models.Fetch.Going; b.setContentTitle(getString(if (f.fuller) R.string.fetch_fuller else R.string.fetch_going)).setContentText(getString(if (f.waits != 0) f.waits else R.string.fetch_goes_on)).setProgress(100, (f.share * 100).toInt(), false); b.setSubText("${(f.share * 100).toInt()}%") }
             else -> {
-                val d = app.bench.doing; val title = getString(when (d?.what) { Bench.What.NOTES -> R.string.work_notes; Bench.What.VOICES -> R.string.work_voices; else -> R.string.work_words }); val name = d?.let { app.store.call(it.call)?.name }
-                val left = d?.left?.takeIf { it > 1 }?.let { Said.long(it * 60_000L) }; val cool = d?.what == Bench.What.NOTES && app.bench.cooling
-                b.setContentTitle(title).setContentText(if (cool) getString(R.string.stage_cooling) else if (left == null) name ?: "" else if (name != null) getString(R.string.stage_left, name, left) else getString(R.string.time_left, left)).setShowWhen(false)
+                val d = app.bench.doing; val c = d?.let { app.store.call(it.call) }; val hold = app.bench.held; val cool = app.bench.cooling
+                // Whose notes these are: a name, or else what the call is about, once that is known.
+                val name = c?.name ?: c?.title; val left = d?.left?.let { if (it > 1) getString(R.string.time_left, Said.long(it * 60_000L)) else getString(R.string.time_soon) }
+                b.setContentTitle(getString(if (hold) R.string.work_held else when (d?.what) { null -> R.string.work_ready; Bench.What.NOTES -> R.string.work_notes; Bench.What.VOICES -> R.string.work_voices; Bench.What.WORDS -> R.string.work_words }))
+                b.setContentText(listOfNotNull(name, if (hold) getString(R.string.work_held_text) else if (cool) getString(R.string.stage_cooling) else left).joinToString("  ·  ")).setShowWhen(false)
                 // Between two calls there is nothing to follow, and nothing stands beside the clock.
-                if (d != null) { val far = LiveUpdate.far(d.what, d.share); LiveUpdate.way(b, this, far); LiveUpdate.of(b, if (cool) null else "$far%") }
+                if (d != null) { val far = (d.share * 100).toInt().coerceIn(0, 99); b.setSubText("$far%"); LiveUpdate.way(b, this, far, d.parts); LiveUpdate.of(b, if (hold) getString(R.string.live_paused) else "$far%") }
+                if (hold) act(R.string.act_resume, GO) else if (d != null) act(R.string.act_pause, HOLD)
             }
         }
         return LiveUpdate.built(b, LiveUpdate.allowed(this) == true)
@@ -127,7 +133,7 @@ class CallService : Service() {
     companion object {
         private const val P = "com.jubayed.baithak."; private const val ID = 1; private const val ASK_ID = 2
         const val CALL = P + "call"; const val ASK = P + "ask"; const val OVER = P + "over"; const val YES = P + "yes"; const val NO = P + "no"; const val ALWAYS = P + "always"; const val NEVER = P + "never"
-        const val MIC = P + "mic"; const val FILE = P + "file"; const val MARK = P + "mark"; const val PAUSE = P + "pause"; const val STOP = P + "stop"; const val WORK = P + "work"; const val FETCH = P + "fetch"
+        const val MIC = P + "mic"; const val FILE = P + "file"; const val MARK = P + "mark"; const val PAUSE = P + "pause"; const val STOP = P + "stop"; const val WORK = P + "work"; const val HOLD = P + "hold"; const val GO = P + "go"; const val FETCH = P + "fetch"
 
         /** Downloads [packs] in the background. It goes on when the app is closed, and after a break. */
         fun fetch(app: App, packs: List<com.jubayed.baithak.core.speech.Pack>) { if (packs.isEmpty()) return; app.prefs.getting = packs.joinToString(",") { it.id }; start(app, FETCH) }

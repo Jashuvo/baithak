@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 class Pace(private val context: Context) {
     private val p by lazy { context.getSharedPreferences("pace", Context.MODE_PRIVATE) }
 
-    enum class Of { /** From the tap to the first picture, ms. */ OPEN, /** Speech written per time taken, hundredths. */ FAST, /** Of the battery, in hundredths of a percent, during a call. */ BATTERY, /** Minutes of that call. */ MINUTES, /** Of the battery, tenths of a degree. */ WARM, /** The app's memory in MB. */ REST, CALL, WORDS, BRAIN, /** Seconds that a fuller summary took. */ TOLD, /** Pieces of words that the notes model reads and writes in a second. */ READS, WRITES }
+    enum class Of { /** From the tap to the first picture, ms. */ OPEN, /** Speech written per time taken, hundredths. */ FAST, /** Of the battery, in hundredths of a percent, during a call. */ BATTERY, /** Minutes of that call. */ MINUTES, /** Of the battery, tenths of a degree. */ WARM, /** The app's memory in MB. */ REST, CALL, WORDS, BRAIN, /** Seconds that a fuller summary took. */ TOLD, /** Pieces of words that the notes model reads and writes in a second. */ READS, WRITES, /** The warmest the battery was while notes were written, tenths of a degree. */ HEAT, /** What part of that time the graphics chip rested, in percent. */ RESTED, /** Of the battery, in hundredths of a percent, for the notes of one call. */ COST }
 
     private fun all(k: Of) = p.getString(k.name, null).orEmpty().split(',').mapNotNull(String::toIntOrNull)
     /** Keeps the last few of each. */
@@ -56,6 +56,23 @@ class Pace(private val context: Context) {
     /** Now and then during a call. */
     fun callGoes() { if (since == 0L) return; hot = maxOf(hot, battery()?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0); held = maxOf(held, memory()) }
     fun callEnds() { if (since == 0L) return; callGoes(); val min = ((SystemClock.elapsedRealtime() - since) / 60_000).toInt(); since = 0; if (min < 2) return; add(Of.WARM, hot); add(Of.CALL, held); val now = charge(); if (now != null && full > 0) { add(Of.BATTERY, ((full - now) * 100).roundToInt().coerceAtLeast(1)); add(Of.MINUTES, min) } }
+
+    // While notes are written
+    private val power by lazy { context.getSystemService(android.os.PowerManager::class.java) }
+    val plugged: Boolean get() = (battery()?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+    /** How hard this phone may work just now, by its warmth, by Android's own word and by whether anybody looks at it. */
+    fun ease(halted: Boolean): com.jubayed.baithak.core.Ease {
+        warmth = battery()?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0; val near = if (Build.VERSION.SDK_INT >= 30) runCatching { power.getThermalHeadroom(10) }.getOrNull()?.takeIf { it > 0f && it < 5f } else null
+        return com.jubayed.baithak.core.Ease.of(warmth, runCatching { power.currentThermalStatus }.getOrDefault(0), near, power.isInteractive, halted)
+    }
+    private var warmth = 0; private var heat = 0; private var before = 0f
+    /** The notes model begins with a call. */
+    fun brainBegins() { heat = 0; each = 0f; before = charge() ?: 0f }
+    fun brainHeat() { heat = maxOf(heat, warmth) }
+    /** The notes are written. [eased]: what the engine says of its rests, see [com.jubayed.baithak.core.brain.Lm.eased]. */
+    fun brainOver(eased: Long) { add(Of.HEAT, heat); val now = charge(); if (now != null && before > now) add(Of.COST, ((before - now) * 100).roundToInt().coerceAtLeast(1)); before = 0f; if (eased != 0L) { add(Of.RESTED, (eased shr 32).toInt()); first = eased.toInt() and 2 != 0 } }
+    /** Whether the graphics chip has given the screen the first place, the last time that notes were written; null before that. */
+    var first: Boolean? get() = if (p.contains("first")) p.getBoolean("first", false) else null; private set(v) { p.edit().putBoolean("first", v == true).apply() }
 
     /** What the app keeps on this phone, in MB: its models and the calls. */
     private fun size(f: File): Long = if (f.isDirectory) f.listFiles().orEmpty().sumOf(::size) else f.length()

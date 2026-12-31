@@ -26,10 +26,12 @@ class MainActivity : Activity() {
     lateinit var stage: Stage; private set
     /** The same app after dark: the page of a call that is going on is always so. */
     val night: Context by lazy { ContextThemeWrapper(this, R.style.Baithak).apply { applyOverrideConfiguration(Configuration().apply { uiMode = Configuration.UI_MODE_NIGHT_YES or (this@MainActivity.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) }) } }
-    private val watch = { waiting(); stage.refresh() }
+    private val watch = { calm(); waiting(); stage.refresh() }
+    /** While the notes model is at work, everything that is drawn is as plain as it can be. */
+    private fun calm() { val c = app.bench.fuller; if (Glass.calm == c) return; Glass.calm = c; fun all(v: android.view.View) { v.invalidate(); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) all(v.getChildAt(i)) }; all(stage); quick() }
 
     override fun onCreate(old: Bundle?) {
-        began = SystemClock.uptimeMillis(); super.onCreate(old); window.setDecorFitsSystemWindows(false); quick()
+        began = SystemClock.uptimeMillis(); super.onCreate(old); window.setDecorFitsSystemWindows(false); quick(true)
         stage = Stage(this); setContentView(stage)
         val were = old?.getStringArrayList("pages")
         if (were.isNullOrEmpty()) stage.open(Home(this)) else were.mapNotNull(::page).ifEmpty { listOf(Home(this)) }.forEach { stage.open(it, still = true) }
@@ -38,11 +40,16 @@ class MainActivity : Activity() {
         Desk.read({ app.store.sweep(); app.store.calls("stage NOT IN ('READY','EMPTY')").isNotEmpty() }) { if (it || app.prefs.welcomed) CallService.start(this, CallService.OVER) }
         app.helper.look(start = true); com.jubayed.baithak.work.Morning.plan(this)
     }
-    /** The screen may show as many pictures a second as it can: some makers keep apps they don't know at half of that. Nothing is drawn while nothing moves. */
-    private fun quick() = runCatching { val d = display ?: return@runCatching; val now = d.mode; val best = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate } ?: return@runCatching; if (!Glass.saves(this) && best.refreshRate > 61) window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId } }
+    /**
+     * While somebody touches it, and a moment longer, the screen may show as many pictures a second as it can: some makers keep apps they don't know at half
+     * of that. The rest of the time it is left to the phone, which then needs less for the screen.
+     */
+    private fun quick(on: Boolean = false): Unit = runCatching { App.main.removeCallbacks(slow); if (on) App.main.postDelayed(slow, 2_500); val d = display ?: return@runCatching; val now = d.mode; val best = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate } ?: return@runCatching; val id = if (on && !Glass.saves(this) && best.refreshRate > 61) best.modeId else 0; if (window.attributes.preferredDisplayModeId != id) window.attributes = window.attributes.apply { preferredDisplayModeId = id } }.let { }
+    private val slow: Runnable = Runnable { quick() }
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean { if (e.actionMasked != android.view.MotionEvent.ACTION_MOVE) quick(true); return super.dispatchTouchEvent(e) }
     override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putStringArrayList("pages", ArrayList(stage.pages.mapNotNull { it.address })) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); take(i) }
-    override fun onStart() { super.onStart(); com.jubayed.baithak.work.WorkJob.resume(this); App.watch(watch); stage.refresh(); stage.top.shown() }
+    override fun onStart() { super.onStart(); com.jubayed.baithak.work.WorkJob.resume(this); App.watch(watch); calm(); stage.refresh(); stage.top.shown() }
     /** Opened by a tap, and not only brought back; [cold] when there was nothing of the app in memory. */
     private var opened = false; private var cold = false; private var began = 0L
     /** The first page has something on it: how long that took since the tap. */
@@ -52,7 +59,7 @@ class MainActivity : Activity() {
         stage.viewTreeObserver.registerFrameCommitCallback { val t = SystemClock.uptimeMillis() - from; if (t in 30..9_999) app.pace.add(Pace.Of.OPEN, t.toInt()) }; stage.postDelayed({ Desk.does { if (!app.bench.busy && !Live.on) app.pace.add(Pace.Of.REST, app.pace.memory()) } }, 4_000) }
     /** Counts the pictures that came too late, from what Android measures anyway. */
     private fun smooth() { if (Build.VERSION.SDK_INT < 31) return; window.addOnFrameMetricsAvailableListener({ _, m, _ -> if (m.getMetric(android.view.FrameMetrics.FIRST_DRAW_FRAME) == 0L) { val t = m.getMetric(android.view.FrameMetrics.TOTAL_DURATION); app.pace.frame(t / 1e6f, t <= m.getMetric(android.view.FrameMetrics.DEADLINE)) } }, App.main) }
-    override fun onStop() { app.pace.keepFrames(); App.unwatch(watch); stage.top.hidden(); super.onStop() }
+    override fun onStop() { App.main.removeCallbacks(slow); app.pace.keepFrames(); App.unwatch(watch); stage.top.hidden(); super.onStop() }
     override fun onDestroy() { stage.end(); super.onDestroy() }
 
     // Pages

@@ -11,6 +11,7 @@ import android.os.Parcel
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import com.jubayed.baithak.core.Ease
 import com.jubayed.baithak.core.brain.Brain
 import com.jubayed.baithak.core.brain.LiteLm
 import java.io.File
@@ -31,22 +32,26 @@ class QuickService : Service() {
 
     private val desk = object : Binder() {
         override fun onTransact(code: Int, p: Parcel, r: Parcel?, flags: Int): Boolean {
-            if (code !in HELLO..ASK || r == null) return super.onTransact(code, p, r, flags); if (getCallingUid() != Process.myUid()) return false
+            if (code !in HELLO..HALT) return super.onTransact(code, p, r, flags); if (getCallingUid() != Process.myUid()) return false
+            // These two come while an answer is being written, and nobody waits for them.
+            if (code == EASE) { val e = Ease(p.readInt(), p.readInt(), p.readInt() == 1); now = e; lm?.ease(e); return true }; if (code == HALT) { lm?.halt(); return true }; if (r == null) return false
             try { when (code) {
                 HELLO -> { r.writeString(null); r.writeInt(Process.myPid()) }
                 OPEN -> { val model = File(p.readString()!!); val cache = File(p.readString()!!); lm?.close(); if (!loaded) { System.loadLibrary("baithak_lm"); loaded = true }; Process.setThreadPriority(PACE)
-                    lm = LiteLm(model, cache, p.readInt() == 1, p.readInt(), p.readInt()) { Log.i("Baithak", "notes engine: $it") }.also { it.open() }; r.writeString(null) }
+                    lm = LiteLm(model, cache, p.readInt() == 1, p.readInt(), p.readInt()) { Log.i("Baithak", "notes engine: $it") }.also { it.ease(now); it.open(); it.ease(now) }; r.writeString(null) }
                 ASK -> { val system = p.readString()!!; val user = p.readString()!!; val most = p.readInt(); val past = ArrayList<String>().also(p::readStringList); val ear = p.readStrongBinder(); var told = 0; val b = lm ?: throw IOException("not open"); Process.setThreadPriority(PACE)
                     val a = b.answer(system, user, null, most, past) { t -> val more = t.substring(told); told = t.length; hears(ear, more) }
-                    r.writeString(null); r.writeString(a); b.pace.let { r.writeInt(it?.read ?: 0); r.writeFloat(it?.reads ?: 0f); r.writeInt(it?.wrote ?: 0); r.writeFloat(it?.writes ?: 0f) } }
+                    r.writeString(null); r.writeString(a); b.pace.let { r.writeInt(it?.read ?: 0); r.writeFloat(it?.reads ?: 0f); r.writeInt(it?.wrote ?: 0); r.writeFloat(it?.writes ?: 0f) }; r.writeLong(b.eased) }
             } } catch (e: Throwable) { Log.w("Baithak", "notes engine: $e"); r.setDataSize(0); r.setDataPosition(0); r.writeString(e.message ?: e.javaClass.simpleName) }
             return true
         }
     }
     private var loaded = false
+    /** How hard it may work, also before the model is there. */
+    @Volatile private var now = Ease(8, 10)
     private fun hears(ear: IBinder, more: String): Boolean { val p = Parcel.obtain(); val r = Parcel.obtain(); try { p.writeString(more); ear.transact(IBinder.FIRST_CALL_TRANSACTION, p, r, 0); return r.readInt() == 1 } catch (e: Exception) { return false } finally { p.recycle(); r.recycle() } }
 
-    companion object { const val HELLO = IBinder.FIRST_CALL_TRANSACTION; const val OPEN = HELLO + 1; const val ASK = HELLO + 2; private const val PACE = 6 * Process.THREAD_PRIORITY_LESS_FAVORABLE }
+    companion object { const val HELLO = IBinder.FIRST_CALL_TRANSACTION; const val OPEN = HELLO + 1; const val ASK = HELLO + 2; const val EASE = HELLO + 3; const val HALT = HELLO + 4; private const val PACE = 6 * Process.THREAD_PRIORITY_LESS_FAVORABLE }
 }
 
 /** The app's side of [QuickService]: a [Brain] like any other, on the graphics chip or, with [gpu] false, on the processor. */
@@ -56,6 +61,11 @@ class Quick(private val app: Context, private val model: File, override val gpu:
     private var desk: IBinder? = null; override var pid = 0; private set
     override var pace: LiteLm.Pace? = null; private set
     @Volatile private var alive = 0L
+    @Volatile private var now = Ease(8, 10); @Volatile private var halted = false; override var eased = 0L; private set
+    /** Said at once, also in the middle of an answer. */
+    override fun ease(e: Ease) { if (e == now) return; now = e; say(QuickService.EASE) { it.writeInt(e.rest); it.writeInt(e.piece); it.writeInt(if (e.slow) 1 else 0) } }
+    override fun halt() { halted = true; say(QuickService.HALT) {} }
+    private fun say(code: Int, put: (Parcel) -> Unit) { val d = desk ?: return; val p = Parcel.obtain(); try { put(p); d.transact(code, p, null, IBinder.FLAG_ONEWAY) } catch (e: android.os.RemoteException) { Log.w("Baithak", "notes engine: $e") } finally { p.recycle() } }
     private inner class Line : ServiceConnection {
         val there = CountDownLatch(1)
         override fun onServiceConnected(n: ComponentName, b: IBinder) { desk = b; there.countDown() }
@@ -77,20 +87,21 @@ class Quick(private val app: Context, private val model: File, override val gpu:
         if (desk != null) return; if (line != null) throw IOException("The notes engine is gone"); reach()
         // The first time on the graphics chip, what it runs is put together for this very chip.
         send(QuickService.OPEN, 300_000, { it.writeString(model.path); it.writeString(File(model.parentFile, "ready").path); it.writeInt(if (gpu) 1 else 0); it.writeInt(threads); it.writeInt(context) }) {}
+        val e = now; say(QuickService.EASE) { it.writeInt(e.rest); it.writeInt(e.piece); it.writeInt(if (e.slow) 1 else 0) }
     }
 
     /** One question to the other side. When nothing has been heard from there for [patience], it hangs, and is ended. */
     private fun <T> send(code: Int, patience: Long, put: (Parcel) -> Unit, get: (Parcel) -> T): T {
         val p = Parcel.obtain(); val r = Parcel.obtain(); alive = SystemClock.elapsedRealtime()
-        val watch = Thread { try { while (true) { Thread.sleep(2_000); if (SystemClock.elapsedRealtime() - alive > patience && pid > 0) { Log.w("Baithak", "the notes engine hangs"); Process.killProcess(pid); break } } } catch (e: InterruptedException) { } }.apply { isDaemon = true; start() }
+        val watch = Thread { try { while (true) { Thread.sleep(2_000); if (now.waits) alive = SystemClock.elapsedRealtime(); if (SystemClock.elapsedRealtime() - alive > patience * (16 + maxOf(0, now.rest)) / 16 && pid > 0) { Log.w("Baithak", "the notes engine hangs"); Process.killProcess(pid); break } } } catch (e: InterruptedException) { } }.apply { isDaemon = true; start() }
         try { put(p); val d = desk ?: throw IOException("The notes engine is gone"); if (!d.transact(code, p, r, 0)) throw IOException("The notes engine did not understand"); r.readString()?.let { throw IOException(it) }; return get(r) }
         catch (e: android.os.RemoteException) { desk = null; throw IOException("The notes engine stopped", e) } finally { watch.interrupt(); p.recycle(); r.recycle() }
     }
 
     override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean): String {
-        open(); val text = StringBuilder()
+        open(); halted = false; val text = StringBuilder()
         val ear = object : Binder() { override fun onTransact(code: Int, p: Parcel, r: Parcel?, flags: Int): Boolean { if (code != IBinder.FIRST_CALL_TRANSACTION) return super.onTransact(code, p, r, flags); alive = SystemClock.elapsedRealtime(); text.append(p.readString()); r?.writeInt(if (onText(text.toString())) 1 else 0); return true } }
-        return send(QuickService.ASK, 240_000, { it.writeString(system); it.writeString(user); it.writeInt(maxTokens); it.writeStringList(past); it.writeStrongBinder(ear) }) { r -> r.readString()!!.also { pace = LiteLm.Pace(r.readInt(), r.readFloat(), r.readInt(), r.readFloat()) } }
+        return send(QuickService.ASK, 240_000, { it.writeString(system); it.writeString(user); it.writeInt(maxTokens); it.writeStringList(past); it.writeStrongBinder(ear) }) { r -> r.readString()!!.also { pace = LiteLm.Pace(r.readInt(), r.readFloat(), r.readInt(), r.readFloat()); eased = r.readLong(); if (halted) onText(it) } }
     }
 
     /** The other process goes, and is seen to be gone before anybody asks for a new one. */
@@ -104,6 +115,12 @@ class Quick(private val app: Context, private val model: File, override val gpu:
 interface Chip : Brain {
     val gpu: Boolean; val pid: Int; val pace: LiteLm.Pace?
     fun open()
+    /** How hard it may work from now on, also in the middle of an answer. */
+    fun ease(e: Ease) = Unit
+    /** Ends the answer that is being written, also one that stands still. Whoever waits for it is asked once more whether to go on. */
+    fun halt() = Unit
+    /** How that went: see [com.jubayed.baithak.core.brain.Lm.eased]. */
+    val eased: Long get() = 0
 
     companion object {
         private const val TALK = "Transcript:\nMara: Did the parcel for the school come?\nYou: Yes, on Tuesday. 48 books and 12 maps, all of them dry.\nMara: Good. Then I'll put them on the shelves on Thursday, and on Friday at 9 we open the library.\nYou: The key is in the blue box by the door.\n\n"

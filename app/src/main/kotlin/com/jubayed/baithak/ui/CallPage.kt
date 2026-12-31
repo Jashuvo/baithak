@@ -127,7 +127,7 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
         val under = listOf(Tell.up(Said.day(c.day, LocalDate.now())) + ", " + Tell.time(act, c.info.began.toLocalTime()), Said.long(c.ms)).joinToString("  ·  "); val has = x.notes != null || x.rows.isNotEmpty(); val gist = c.gist ?: c.title ?: x.notes?.takeIf { it.told }?.title?.takeIf { it.isNotBlank() } ?: name
         out += Cell("top", "top", listOf(gist, name, under, c.app, tone, has, tab, edge.top), make = { Crown(it, listOf(s(R.string.side_notes), s(R.string.side_words))) { i -> from = -1; if (i != tab) turn(i) } }) { v -> v as Crown; crown = v; v.show(edge.top + dp(56), look.dye(tone), c.app, name, under, gist); v.sides.here = has; v.sides.choose(tab); v.gist.tap { rename() }; v.who.tap { if (c.name != null) act.go(PersonPage(act, c.name)) else who(1) }; v.post { lift() } }
         if (Live.again == cid) out += Cell("again", "again", 0, make = { StateCard(it).apply { pad(12, 14, 12, 0) } }) { v -> (v as StateCard).show(s(R.string.again_title), s(R.string.again_text), s(R.string.again_yes)) { CallService.start(act, CallService.YES) } }
-        x.stage?.let { t -> out += stageCell(t, x) }; x.anew?.let { t -> out += Cell("anew", "anew", listOf(t, x.share), make = { AnewCard(it) }) { v -> (v as AnewCard).show(t, x.share) } }
+        x.stage?.let { t -> out += stageCell(t, x) }; x.anew?.let { t -> out += Cell("anew", "anew", listOf(t, x.share, hold(x)?.first), make = { AnewCard(it) }) { v -> (v as AnewCard).show(t, x.share, hold(x)) } }
         if (c.trouble == Bench.FAILED || c.trouble == Bench.NO_ROOM) out += Cell("ask", "again-notes", c.trouble, make = { AskCard(it).apply { pad(12, 18, 12, 0) } }) { v -> (v as AskCard).show(R.drawable.ic_again, s(R.string.set_brain), s(if (c.trouble == Bench.FAILED) R.string.notes_failed else R.string.notes_room), s(R.string.notes_again)) { again() } }
         if (c.refused) out += Cell("say", "refused", 0, make = { v -> v.line(24, 20, 24, 0) { gravity = Gravity.TOP; put(v.picture(R.drawable.ic_warn, look.soft), 22, 22, r = 12); put(v.words(s(R.string.call_refused, Apps.label(act, c.app ?: "")), Type.SMALL, look.soft), 0, FIT, 1f) } })
         if (tab == 0) notes(out, x) else words(out, x)
@@ -135,8 +135,11 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
     }
     private fun person(v: Int) { only = v; ribbon.only = v; draw() }
 
-    private fun stageCell(t: String, x: Read): Cell { val stuck = x.call.trouble == Bench.NO_MODEL || x.call.trouble == Bench.NO_WORDS; return Cell("stage", "stage", listOf(t, x.share, stuck), make = { v -> v.column(24, 22, 24, 4) { put(v.words("", Type.STRONG), FILL); put(Seam(v), FILL, t = 8); put(v.button(s(R.string.state_choose)) { act.go(SetupPage(act)) }, t = 14) } }) { v -> v as LinearLayout
-        (v.getChildAt(0) as TextView).say(t); (v.getChildAt(1) as Seam).apply { here = x.share != null; show(x.share ?: 0f) }; v.getChildAt(2).here = stuck } }
+    private fun stageCell(t: String, x: Read): Cell { val stuck = x.call.trouble == Bench.NO_MODEL || x.call.trouble == Bench.NO_WORDS; val h = hold(x); return Cell("stage", "stage", listOf(t, x.share, stuck, h?.first), make = { v -> v.column(24, 22, 24, 4) { put(v.words("", Type.STRONG), FILL); put(Seam(v), FILL, t = 8); put(v.button(s(R.string.state_choose)) { act.go(SetupPage(act)) }, t = 14); put(v.button("", Kind.SOFT) {}, t = 14) } }) { v -> v as LinearLayout
+        (v.getChildAt(0) as TextView).say(t); (v.getChildAt(1) as Seam).apply { here = x.share != null; show(x.share ?: 0f) }; v.getChildAt(2).here = stuck; held(v.getChildAt(3) as TextView, h) } }
+    /** What the owner can do about the work on this call: put it on hold, let it go on, or not wait for the charger. */
+    private fun hold(x: Read): Pair<Int, () -> Unit>? { val b = app.bench; val c = x.call; if (c.id == Live.call || c.stage == com.jubayed.baithak.data.Stage.LIVE || x.stage == null && x.anew == null || c.trouble != null) return null
+        return if (b.held) R.string.act_resume to { CallService.start(act, CallService.GO) } else if (b.doing?.call == cid) R.string.act_pause to { b.held = true } else if (b.waits(c)) R.string.anew_now to { again() } else null }
 
     // What came of it
 
@@ -296,7 +299,7 @@ class CallPage(act: MainActivity, private val cid: Long, first: Int = 0, private
 
     // What can be done with the whole
 
-    private fun again() { app.bench.again(cid, false); CallService.start(act, CallService.WORK) }
+    private fun again() { com.jubayed.baithak.App.main.post { com.jubayed.baithak.App.changed() }; app.bench.again(cid, false); CallService.start(act, CallService.WORK) }
     private fun rename() { val c = r?.call ?: return; if (c.title == null) { who(1); return }; Sheet.type(stage, s(R.string.call_title), c.title) { t -> if (t.isNotEmpty()) Desk.does { app.store.title(cid, t) } } }
     private fun menu() {
         val x = r ?: return; val c = x.call; val s = app.store; val done = c.stage == com.jubayed.baithak.data.Stage.READY
@@ -353,11 +356,13 @@ class LeadRow(c: Context) : TextView(c) {
     init { type(Type.LEAD); setTextColor(c.look.ink); press() }
     fun show(s: String, who: String?, first: Boolean) { pad(24, if (first) 24 else 6, 24, 6); text = named(context, who, s) }
 }
+/** A button that stands there only while there is something to do with it. */
+private fun held(b: TextView, does: Pair<Int, () -> Unit>?) { b.here = does != null; if (does != null) { b.say(b.context.getString(does.first)); b.setOnClickListener { it.tick(); does.second() } } }
 /** How far newer notes are, above the ones that can be read until then. */
 class AnewCard(c: Context) : FrameLayout(c) {
-    private lateinit var text: TextView; private val seam = Seam(c)
-    init { pad(12, 16, 12, 0); lay(c.column(20, 16, 20, 14) { background = round(c.look.card, px(26)); text = put(c.words("", Type.STRONG), FILL); put(seam, FILL, t = 8); put(c.words(c.getString(R.string.anew_text), Type.SMALL, c.look.soft), FILL, t = 6) }, FILL, FIT) }
-    fun show(s: String, share: Float?) { text.say(s); seam.here = share != null; seam.show(share ?: 0f) }
+    private lateinit var text: TextView; private lateinit var go: TextView; private val seam = Seam(c)
+    init { pad(12, 16, 12, 0); lay(c.column(20, 16, 20, 14) { background = round(c.look.card, px(26)); text = put(c.words("", Type.STRONG), FILL); put(seam, FILL, t = 8); put(c.words(c.getString(R.string.anew_text), Type.SMALL, c.look.soft), FILL, t = 6); go = put(c.button("", Kind.SOFT) {}, t = 12) }, FILL, FIT) }
+    fun show(s: String, share: Float?, does: Pair<Int, () -> Unit>?) { text.say(s); seam.here = share != null; seam.show(share ?: 0f); held(go, does) }
 }
 /** Who wrote these notes and when, with the way to have them written again. */
 class ByRow(c: Context) : LinearLayout(c) {

@@ -12,6 +12,7 @@ import com.jubayed.baithak.core.Text.capital
 import com.jubayed.baithak.core.Topic
 import com.jubayed.baithak.core.Trouble
 import com.jubayed.baithak.core.Utterance
+import com.jubayed.baithak.core.Way
 
 /**
  * Notes written as one document, the way a careful colleague would: what it is about, the tools, what is needed first,
@@ -59,11 +60,11 @@ class Writer(private val brain: Brain, private val info: CallInfo, private val t
      * do in long lists: what they said twice goes, and they are asked for what comes after it. [step] hears how far it is.
      */
     private fun ask(user: String, grows: (String) -> Unit = {}, step: (Float) -> Boolean): Written {
-        var said = ""; val got = ArrayList<Written>(); var left = MOST * 3 / 2
+        var said = ""; val got = ArrayList<Written>(); var left = MOST * 3 / 2; val likely = likely(user.length)
         for (turn in 0..3) {
             var round = -1; val most = if (turn == 0) MOST else minOf(left, MOST)
             val a = brain.answer(system(), if (turn == 0) user else GO_ON, null, most, if (turn == 0) emptyList() else listOf(user, said)) { t ->
-                round = circle(t); if (!step((.12f + (said.length + t.length) / (MOST * 3.6f)).coerceAtMost(.98f))) over = true; if (!over && round < 0) grows(said + t); !over && round < 0
+                round = circle(t); if (!step(READ + (1 - READ) * Way.grown(said.length + t.length, likely))) over = true; if (!over && round < 0) grows(said + t); !over && round < 0
             }
             if (over) return Written()
             if (round < 0) round = circle(a); val b = if (round >= 0) a.take(round) else a; val more = round >= 0 || cut(a, most)
@@ -81,7 +82,7 @@ class Writer(private val brain: Brain, private val info: CallInfo, private val t
      * it, it finds most of them again. Each goes to its step, to the place where it was said.
      */
     private fun lacking(user: String, w: Written, step: (Float) -> Boolean) {
-        val a = brain.answer(system(), if (shows) LACKS else LACKS_TOPICS, null, 420, listOf(user, w.toString())) { t -> step(.86f + .13f * (t.length / 2_000f).coerceAtMost(1f)).also { if (!it) over = true } }; if (over) return
+        val a = brain.answer(system(), if (shows) LACKS else LACKS_TOPICS, null, 420, listOf(user, w.toString())) { t -> step(MAIN + (1 - MAIN) * Way.grown(t.length, 600)).also { if (!it) over = true } }; if (over) return
         var n0 = 0
         for (raw in a.lines()) {
             val c = raw.trim().trim('|').split('|').map { it.trim() }.filter { it.isNotEmpty() }; if (c.size < 2 || c[1].length !in 9..190 || Written.idle(c[1]) || c.drop(1).any { SPOKEN.containsMatchIn(it) || UNSAID.containsMatchIn(it) || it.trim('>', ' ', '.') in EXAMPLES } || ++n0 > 10) continue
@@ -117,7 +118,7 @@ class Writer(private val brain: Brain, private val info: CallInfo, private val t
         val all = parts.size + if (parts.size > 1) .9f else 0f
         for ((i, p) in parts.withIndex()) {
             if (!step(i / all)) return draft
-            val q = talk(p) + (if (parts.size > 1) PART.format(i + 1, parts.size) else "") + shape(); val w = held(ask(q, ::grows) { step((i + it * .86f) / all) }); if (over) return draft
+            val q = talk(p) + (if (parts.size > 1) PART.format(i + 1, parts.size) else "") + shape(); val w = held(ask(q, ::grows) { step((i + it * MAIN) / all) }); if (over) return draft
             lacking(q, w) { step((i + it) / all) }; if (over) return draft; got += held(w)
             if (i < parts.lastIndex) soon(notes(Written.together(got.map(::copy)), name))
         }
@@ -232,7 +233,13 @@ class Writer(private val brain: Brain, private val info: CallInfo, private val t
         /** How much the model writes at most in one answer, and how much of the talk it reads for it, in tokens. */
         internal const val MOST = 2_400; internal const val AT_ONCE = 6_500
         /** How often the notes that grow are shown while they are written, in ns: seldom enough to cost nothing that is felt. */
-        private const val SOON = 2_500_000_000L
+        private const val SOON = 8_000_000_000L
+        /** What part of an answer is over when the model has read the talk, and what part of the work when the first answer is there. */
+        private const val READ = .05f; private const val MAIN = .9f
+        /** How long the notes on a talk of [talk] letters get, in letters. They grow with it, but ever more slowly: four times the talk makes twice the notes. Measured on a dozen talks from two minutes to an hour and a half. */
+        fun likely(talk: Int): Int = (36 * kotlin.math.sqrt(talk.toFloat())).toInt().coerceIn(700, (MOST * 3.6f).toInt())
+        /** In how many parts a talk of [talk] letters is read, about. */
+        fun parts(talk: Int): Int = (talk / 4 + AT_ONCE * 112 / 100) / (AT_ONCE * 112 / 100)
         /**
          * Where an answer that goes round in a circle has to end, or -1. Its last lines are the same few again and again, or its last
          * line is the same few words; numbers at their beginning don't count.

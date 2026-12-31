@@ -88,9 +88,9 @@ class Seam(context: Context, private val color: Int = Look.GOLD, private val und
     override fun onDraw(c: Canvas) {
         val y = height / 2f; val line = px(5); val l = line / 2; val r = width - l; val v = share.at.coerceIn(0f, 1f); val x = l + (r - l) * v; p.strokeWidth = line
         val rest = if (v <= 0f) l else x + px(10); if (rest < r) { p.color = under; c.drawLine(rest, y, r, y, p) }; if (v <= 0f) return
-        val calm = if (still) 0f else (minOf(v, 1 - v) * 14).coerceIn(0f, 1f); val high = px(3.2f) * calm; val long = px(30); val phase = if (Ease.on) (android.os.SystemClock.uptimeMillis() % 1_600) / 1_600f else 0f
+        val calm = if (still) 0f else (minOf(v, 1 - v) * 14).coerceIn(0f, 1f); val high = px(3.2f) * calm; val long = px(30); val phase = if (Ease.on && !Glass.calm) (android.os.SystemClock.uptimeMillis() % 1_600) / 1_600f else 0f
         path.rewind(); var i = l; val step = px(2.5f); while (true) { val at = minOf(i, x); val yy = y + kotlin.math.sin((at / long - phase) * 2 * Math.PI).toFloat() * high; if (i == l) path.moveTo(at, yy) else path.lineTo(at, yy); if (i >= x) break; i += step }
-        p.color = color; c.drawPath(path, p); if (high > 0 && Ease.on && isShown && windowVisibility == VISIBLE) postInvalidateDelayed(33)
+        p.color = color; c.drawPath(path, p); if (high > 0 && Ease.on && !Glass.calm && isShown && windowVisibility == VISIBLE) postInvalidateDelayed(33)
     }
 }
 

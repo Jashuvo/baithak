@@ -44,6 +44,8 @@ class Prefs(context: Context) {
     var fuller: Boolean get() = p.getBoolean("fuller", true); set(v) = put("fuller", v)
     /** The offer of it was answered with no: it is not made again by itself. */
     var fullerNo: Boolean get() = p.getBoolean("fullerNo", false); set(v) = put("fullerNo", v)
+    /** The owner has put the work on the notes on hold. */
+    var held: Boolean get() = p.getBoolean("held", false); set(v) = put("held", v)
     /** What is being downloaded, by name, so that it goes on after the phone has stopped the app. */
     var getting: String? get() = p.getString("getting", null); set(v) = put("getting", v)
 

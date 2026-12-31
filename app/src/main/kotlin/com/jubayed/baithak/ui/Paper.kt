@@ -28,11 +28,12 @@ object Paper {
     const val W = 595; const val H = 842; private const val SIDE = 58f; private const val FOOT = 62f
 
     /** What the pages are drawn on. */
-    interface Press { fun page(number: Int): Canvas; fun write(to: java.io.OutputStream) }
+    interface Press : AutoCloseable { fun page(number: Int): Canvas; fun write(to: java.io.OutputStream); override fun close() = Unit }
     private class Pdf : Press {
         private val doc = PdfDocument(); private var open: PdfDocument.Page? = null
         override fun page(number: Int): Canvas { open?.let(doc::finishPage); return doc.startPage(PdfDocument.PageInfo.Builder(W, H, number).create()).also { open = it }.canvas }
-        override fun write(to: java.io.OutputStream) { open?.let(doc::finishPage); doc.writeTo(to); doc.close() }
+        override fun write(to: java.io.OutputStream) { open?.let(doc::finishPage); open = null; doc.writeTo(to) }
+        override fun close() { open?.let { runCatching { doc.finishPage(it) } }; open = null; doc.close() }
     }
 
     /** Counts the pages without drawing them, so that each can say how many there are. */
@@ -41,8 +42,7 @@ object Paper {
     /** [whole] false: the notes are still being written, and the paper says so. */
     fun make(c: Context, call: Call, n: CallNotes, jobs: List<Job>, on: Press = Pdf(), whole: Boolean = true): File {
         val title = n.title.ifBlank { call.title ?: call.name ?: c.getString(R.string.paper_call, Said.day(call.day, null)) }
-        val dry = Count(); draw(c, call, n, title, jobs, whole, dry, 0); draw(c, call, n, title, jobs, whole, on, dry.pages)
-        val f = place(c, title, call, "pdf"); f.outputStream().use(on::write); return f
+        val dry = Count(); draw(c, call, n, title, jobs, whole, dry, 0); on.use { draw(c, call, n, title, jobs, whole, on, dry.pages); val f = place(c, title, call, "pdf"); f.outputStream().use(on::write); return f }
     }
 
     /** The document: a title, what it is about, and numbered parts with tables and lists. A heading never stands alone at the foot of a page, and a table names its columns again on the next. */

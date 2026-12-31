@@ -9,8 +9,8 @@ android {
         applicationId = "com.jubayed.baithak"
         minSdk = 31
         targetSdk = 36
-        versionCode = 11
-        versionName = "3.5"
+        versionCode = 12
+        versionName = "3.5.1"
         ndk { abiFilters += "arm64-v8a" }
     }
     buildTypes {

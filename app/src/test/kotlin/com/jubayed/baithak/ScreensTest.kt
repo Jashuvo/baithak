@@ -132,12 +132,15 @@ class ScreensTest {
             Live.asking = "com.discord"; Live.fresh = true; App.changed(); shoot("$tone-44-ask-new"); Live.asking = null; Live.fresh = false; App.changed(); settle()
             app.store.refused(c.id); a.go(CallPage(a, c.id)); shoot("$tone-45-refused"); a.back(); settle(); a.go(CallPage(a, g.id)); settle(); app.store.inIt(g.id, listOf("Priya Sen", "Farhan")); whoSheet(a, g.id) {}; shoot("$tone-46-who"); a.back(); settle(); a.back(); settle()
         }
-        on("pace") { val p = app.pace; for ((k, v) in mapOf(Pace.Of.OPEN to 412, Pace.Of.FAST to 620, Pace.Of.BATTERY to 310, Pace.Of.MINUTES to 31, Pace.Of.WARM to 312, Pace.Of.REST to 96, Pace.Of.CALL to 148, Pace.Of.WORDS to 870, Pace.Of.BRAIN to 2_900, Pace.Of.TOLD to 214)) p.add(k, v); repeat(990) { p.frame(8f, true) }; repeat(9) { p.frame(21f, false) }; a.go(PacePage(a)); shoot("$tone-47-pace"); flow().jump(6); shoot("$tone-48-pace-more"); a.back(); settle() }
+        on("pace") { val p = app.pace; for ((k, v) in mapOf(Pace.Of.COST to 74, Pace.Of.HEAT to 352, Pace.Of.RESTED to 38, Pace.Of.OPEN to 412, Pace.Of.FAST to 620, Pace.Of.BATTERY to 310, Pace.Of.MINUTES to 31, Pace.Of.WARM to 312, Pace.Of.REST to 96, Pace.Of.CALL to 148, Pace.Of.WORDS to 870, Pace.Of.BRAIN to 2_900, Pace.Of.TOLD to 214)) p.add(k, v); repeat(990) { p.frame(8f, true) }; repeat(9) { p.frame(21f, false) }; a.go(PacePage(a)); shoot("$tone-47-pace"); flow().jump(6); shoot("$tone-48-pace-more"); a.back(); settle() }
         on("search") { a.go(SearchPage(a)); shoot("$tone-16-search"); (find(a.stage.top.view) { it is android.widget.EditText } as android.widget.EditText).setText("rollback"); shoot("$tone-17-found"); a.back(); settle() }
         on("anew") {
             // Notes that say who wrote them; and a call that has its notes while newer ones are written.
             val n = app.store.notes(c.id)!!; app.store.notes(c.id, n.copy(by = Fuller.better.files.single().substringBeforeLast('.'), made = System.currentTimeMillis(), took = 184)); a.go(CallPage(a, c.id)); settle(); flow().jump(40); shoot("$tone-37-by"); a.back(); settle()
-            app.store.stage(c.id, Stage.NOTES); App.changed(); shoot("$tone-38-home-anew"); a.go(CallPage(a, c.id)); shoot("$tone-39-call-anew"); a.back(); settle(); app.store.stage(c.id, Stage.READY); app.store.notes(c.id, n); App.changed(); settle()
+            app.store.stage(c.id, Stage.NOTES); App.changed(); shoot("$tone-38-home-anew"); a.go(CallPage(a, c.id)); shoot("$tone-39-call-anew")
+            fun doing(v: Bench.Doing?) { Bench::class.java.getDeclaredField("doing").apply { isAccessible = true }.set(app.bench, v); Bench::class.java.getDeclaredField("fuller").apply { isAccessible = true }.set(app.bench, v != null); App.changed() }
+            // On its way, the glass plain and nothing moving by itself; and on hold.
+            doing(Bench.Doing(c.id, Bench.What.NOTES, .42f, 3)); shoot("$tone-40-call-writing"); app.bench.held = true; shoot("$tone-41-call-held"); a.back(); settle(); shoot("$tone-42-home-held"); app.prefs.held = false; doing(null); app.store.stage(c.id, Stage.READY); app.store.notes(c.id, n); App.changed(); settle()
         }
         on("again") {
             Live.again = c.id; Live.asking = "com.whatsapp"; App.changed(); shoot("$tone-20-home-again"); a.go(CallPage(a, c.id)); shoot("$tone-21-call-again"); a.back(); settle(); Live.again = null; App.changed(); shoot("$tone-22-home-asking"); Live.asking = null

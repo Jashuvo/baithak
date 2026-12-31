@@ -110,10 +110,10 @@ object Ear {
             }
         }
 
-        /** Every few minutes: when the app has been removed, this goes too, and takes its folder along. */
+        /** Now and then: when the app has been removed, this goes too, and takes its folder along. */
         private val chores = object : Runnable {
             override fun run() {
-                hand.postDelayed(this, 10 * 60_000L); if (lookout.busy) return
+                hand.postDelayed(this, if (File(HOME, "ahead").exists()) 60 * 60_000L else 10 * 60_000L); if (lookout.busy) return
                 thread(isDaemon = true, name = "chores") {
                     val (code, said) = Shell.run("/system/bin/cmd", "package", "path", APP)
                     if (code == 0 && said.startsWith("package:")) ahead(said.lineSequence().first())
@@ -125,10 +125,11 @@ object Ear {
         /**
          * After an install Android runs an app's code half by interpreting it, for days, until it has seen what is used and the phone
          * lies on its charger at night. This asks it once for each version to translate all of it, so that the first tap is as quick
-         * as the hundredth. It takes seconds, while no call is on. [where] is the place of the package, new with each install.
+         * as the hundredth. It takes a minute of hard work, so it waits until the screen is off and no call is on. [where] is the place of the package, new with each install.
          */
         private fun ahead(where: String) {
             val done = File(HOME, "ahead"); if (runCatching { done.readText() }.getOrNull() == where || lookout.busy) return
+            if (Shell.run("/system/bin/cmd", "deviceidle", "get", "screen").second.trim() == "true") return
             val (code, said) = Shell.run("/system/bin/cmd", "package", "compile", "-m", "speed", "-f", APP, seconds = 180)
             Log.i(TAG, "translated ahead: $code ${said.take(80)}"); if (code == 0) done.writeText(where)
         }

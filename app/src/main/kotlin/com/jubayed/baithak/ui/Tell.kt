@@ -38,8 +38,12 @@ object Tell {
     fun share(c: Context, call: Call): Float? = (c.applicationContext as com.jubayed.baithak.App).bench.doing?.takeIf { it.call == call.id }?.share
     /** "Writing the notes, 34% · about 9 min left". Below two minutes nobody needs to know. */
     private fun left(c: Context, s: String, d: Bench.Doing) = d.left?.takeIf { it > 1 }?.let { c.getString(R.string.stage_left, s, Said.long(it * 60_000L)) } ?: s
+    /** What keeps the work on a call that is under way from going on just now, or null when nothing does. */
+    private fun rests(c: Context, b: Bench, d: Bench.Doing) = if (b.held) c.getString(R.string.stage_held, (d.share * 100).toInt()) else if (b.cooling) c.getString(R.string.stage_cooling) else null
+    /** How much is done of what is under way: never all of it before it is. */
+    private fun far(d: Bench.Doing) = (d.share * 100).toInt().coerceIn(0, 99)
     /** What is being done about newer notes for a call that has notes already, or null when nothing is. */
-    fun anew(c: Context, call: Call, b: Bench): String? { if (!call.renewed) return null; val d = b.doing?.takeIf { it.call == call.id }; return if (d == null) c.getString(R.string.anew_wait) else if (b.cooling) c.getString(R.string.stage_cooling) else left(c, c.getString(if (d.what == Bench.What.WORDS) R.string.anew_words else R.string.anew_at, (d.share * 100).toInt()), d) }
+    fun anew(c: Context, call: Call, b: Bench): String? { if (!call.renewed) return null; val d = b.doing?.takeIf { it.call == call.id }; return if (d == null) c.getString(if (b.held) R.string.anew_held else if (b.waits(call)) R.string.anew_plug else R.string.anew_wait) else rests(c, b, d) ?: left(c, c.getString(if (d.what == Bench.What.WORDS) R.string.anew_words else R.string.anew_at, far(d)), d) }
     /** Who wrote the notes, when, and how long that took. */
     fun by(c: Context, n: com.jubayed.baithak.core.CallNotes, b: Bench): String {
         val who = if (!n.told) c.getString(R.string.by_rules) else c.getString(R.string.by_model, if (n.made == 0L) c.getString(R.string.by_before) else b.models.called(n.by) ?: n.by); if (n.made == 0L) return who
@@ -51,8 +55,8 @@ object Tell {
         call.trouble == Bench.NO_WORDS -> c.getString(R.string.stage_stuck)
         call.stage == Stage.LIVE && call.id == Live.call -> c.getString(R.string.stage_live)
         call.stage == Stage.LIVE -> c.getString(R.string.stage_reading)
-        call.stage == Stage.WORDS -> d?.let { left(c, c.getString(R.string.stage_words_at, (it.share * 100).toInt()), it) } ?: c.getString(R.string.stage_words)
-        call.stage == Stage.NOTES -> if (d == null) c.getString(R.string.stage_notes_wait) else if (d.what == Bench.What.VOICES) left(c, c.getString(R.string.stage_voices, (d.share * 100).toInt()), d) else if (b.cooling) c.getString(R.string.stage_cooling) else if (b.fuller) left(c, c.getString(R.string.stage_notes_at, (d.share * 100).toInt()), d) else c.getString(R.string.stage_notes)
+        call.stage == Stage.WORDS -> d?.let { rests(c, b, it) ?: left(c, c.getString(R.string.stage_words_at, far(it)), it) } ?: c.getString(if (b.held) R.string.stage_held_wait else R.string.stage_words)
+        call.stage == Stage.NOTES -> if (d == null) c.getString(if (b.held) R.string.stage_held_wait else R.string.stage_notes_wait) else rests(c, b, d) ?: if (d.what == Bench.What.VOICES) left(c, c.getString(R.string.stage_voices, far(d)), d) else if (b.fuller) left(c, c.getString(R.string.stage_notes_at, far(d)), d) else c.getString(R.string.stage_notes)
         call.stage == Stage.EMPTY -> c.getString(R.string.stage_empty)
         else -> null
     } }

@@ -29,7 +29,8 @@ interface Pane { val glass: RectF; val round: Float; /** How much of it is there
 /**
  * A page with things floating over it. What lies under one of them is seen through it as through milky glass, and it moves there
  * as the page moves. The graphics chip does this from what it has drawn already: nothing is drawn or measured a second time,
- * and while nothing moves it costs nothing. A phone that saves its battery gets plain sheets instead.
+ * and while nothing moves it costs nothing. A phone that saves its battery gets plain sheets
+ * instead, and so does everyone while the notes model is at work: then the chip has better things to do.
  */
 class Glass(context: Context) : FrameLayout(context) {
     private val look = context.look; private val behind = RenderNode("page"); private val soft = HashMap<View, RenderNode>(); private val path = Path()
@@ -56,7 +57,9 @@ class Glass(context: Context) : FrameLayout(context) {
     companion object {
         /** Asked at most once a second: it is wanted for every picture that is drawn. */
         private var asked = 0L; private var saving = false
-        fun saves(c: Context): Boolean { val t = android.os.SystemClock.uptimeMillis(); if (t - asked > 1_000 || asked == 0L) { asked = t; saving = c.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true }; return saving }
+        /** The notes model is at work on the chip that draws all this: nothing moves by itself, and the glass is plain. */
+        var calm = false
+        fun saves(c: Context): Boolean { val t = android.os.SystemClock.uptimeMillis(); if (t - asked > 1_000 || asked == 0L) { asked = t; saving = c.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true }; return saving || calm }
         /** The colour of the glass itself, over what shines through; [c] tells whether anything can. */
         fun tint(c: Canvas, v: View): Int { val l = v.context.look; val on = c.isHardwareAccelerated && !saves(v.context); return if (l.dark) l.sunk.at(if (on) .62f else .98f) else WHITE.at(if (on) .68f else .98f) }
     }

@@ -62,7 +62,7 @@ class Listening(private val app: App) {
             if (count >= 1_600) { count = 0; Live.level(listener.meLevel, listener.themLevel); Live.ms = audio.frames / 16; val t = SystemClock.elapsedRealtime(); if (t - told > 1_000) { told = t; app.store.length(call.id, Live.ms); if (turn++ % 45 == 20) app.pace.callGoes() } }
         }
         fun end() {
-            listener.end(); val ms = audio.frames / 16; audio.close(); app.store.length(call.id, ms); app.store.lanes(call.id, Bench.lanes(app.store.rows(call.id), ms)); app.store.stage(call.id, Stage.WORDS); app.bench.wake()
+            listener.end(); val ms = audio.frames / 16; audio.close(); app.store.length(call.id, ms); app.store.lanes(call.id, Bench.lanes(app.store.rows(call.id), ms)); app.store.stage(call.id, Stage.WORDS); if (app.bench.held) app.bench.held = false else app.bench.wake()
         }
     }
 

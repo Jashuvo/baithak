@@ -51,10 +51,12 @@ class App : Application() {
         val main = Handler(Looper.getMainLooper())
         /** Told on the main thread whenever something a screen shows has changed. */
         private val watchers = CopyOnWriteArraySet<() -> Unit>()
-        private val tell = Runnable { watchers.forEach { it() } }
+        private val tell = Runnable { told.set(false); watchers.forEach { it() } }
         fun watch(w: () -> Unit) { watchers += w }
         fun unwatch(w: () -> Unit) { watchers -= w }
-        fun changed() { main.removeCallbacks(tell); main.postDelayed(tell, 40) }
+        /** Several changes in a row are told once; and one that never ends is still told. */
+        fun changed() { if (told.compareAndSet(false, true)) main.postDelayed(tell, 40) }
+        private val told = java.util.concurrent.atomic.AtomicBoolean()
     }
 }
 

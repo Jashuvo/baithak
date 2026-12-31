@@ -74,15 +74,29 @@ class LiveUpdateTest {
 
     @Test fun theNotesAfterIt() {
         val s = app.store; val c = s.begin(System.currentTimeMillis() - 600_000, Source.CALL, app = "com.whatsapp", name = "Leo Martin"); s.length(c.id, 600_000)
-        doing(Bench.Doing(c.id, Bench.What.WORDS, .5f, 4)); var n = now()
-        assertTrue(n.asks && n.taken, "$n"); assertEquals("20%", n.shortCriticalText); assertEquals("Writing down what was said", n.t(Notification.EXTRA_TITLE)); assertEquals("Leo Martin · about 4 min left", n.t(Notification.EXTRA_TEXT))
-        val b = Notification.Builder.recoverBuilder(app, n).style as Notification.ProgressStyle; assertEquals(20, b.progress); assertEquals(listOf(40, 10, 50), b.progressSegments.map { it.length }); assertEquals(100, b.progressMax); shoot(n, "now-3-words")
-        // It moves on with the work, step after step, and never back.
-        var last = 0; for (w in Bench.What.entries) for (k in 0..10) { val f = LiveUpdate.far(w, k / 10f); assertTrue(f >= last, "$w $k: $f after $last"); last = f }; assertEquals(100, last)
-        doing(Bench.Doing(c.id, Bench.What.NOTES, .4f, null)); n = now(); assertEquals("70%", n.shortCriticalText); assertEquals("Making the notes", n.t(Notification.EXTRA_TITLE)); assertEquals("Leo Martin", n.t(Notification.EXTRA_TEXT)); shoot(n, "now-4-notes")
-        doing(Bench.Doing(c.id, Bench.What.NOTES, .41f, null)); assertEquals(70, now().extras.getInt(Notification.EXTRA_PROGRESS)); doing(Bench.Doing(c.id, Bench.What.NOTES, .5f, null)); assertEquals("75%", now().shortCriticalText)
-        // Between two calls there is nothing to follow.
-        doing(null); assertFalse(now().asks)
+        val parts = listOf(30, 70); doing(Bench.Doing(c.id, Bench.What.WORDS, .2f, 4, parts)); var n = now()
+        assertTrue(n.asks && n.taken, "$n"); assertEquals("20%", n.shortCriticalText); assertEquals("Writing down what was said", n.t(Notification.EXTRA_TITLE)); assertEquals("Leo Martin  ·  About 4 min left", n.t(Notification.EXTRA_TEXT)); assertEquals("20%", n.t(Notification.EXTRA_SUB_TEXT))
+        val b = Notification.Builder.recoverBuilder(app, n).style as Notification.ProgressStyle; assertEquals(20, b.progress); assertEquals(parts, b.progressSegments.map { it.length }); assertEquals(100, b.progressMax); shoot(n, "now-3-words"); assertEquals(listOf("Pause"), n.actions.map { it.title.toString() })
+        // The app says the same as the notification, word for word where it counts.
+        s.stage(c.id, Stage.NOTES); doing(Bench.Doing(c.id, Bench.What.NOTES, .7f, 1, parts)); n = now(); assertEquals("70%", n.shortCriticalText); assertEquals("Making the notes", n.t(Notification.EXTRA_TITLE)); assertEquals("Leo Martin  ·  Less than a minute left", n.t(Notification.EXTRA_TEXT)); shoot(n, "now-4-notes"); assertEquals(.7f, com.jubayed.baithak.ui.Tell.share(app, s.call(c.id)!!))
+        doing(Bench.Doing(c.id, Bench.What.NOTES, .7049f, null, parts)); assertEquals(70, now().extras.getInt(Notification.EXTRA_PROGRESS)); doing(Bench.Doing(c.id, Bench.What.NOTES, 1f, null, parts)); assertEquals("99%", now().shortCriticalText, "it is not over before it is")
+        // Its owner wants it quiet, and lets it go on: both from here.
+        doing(Bench.Doing(c.id, Bench.What.NOTES, .75f, 2, parts)); app.bench.held = true; n = now(); assertEquals("Notes paused", n.t(Notification.EXTRA_TITLE)); assertEquals("Leo Martin  ·  Tap Go on to finish them", n.t(Notification.EXTRA_TEXT)); assertEquals("Paused", n.shortCriticalText); assertEquals(listOf("Go on"), n.actions.map { it.title.toString() }); shoot(n, "now-5-paused")
+        app.prefs.held = false; n = now(); assertEquals("75%", n.shortCriticalText); assertEquals(listOf("Pause"), n.actions.map { it.title.toString() })
+        // Between two calls there is nothing to follow, and nothing is claimed that isn't so.
+        doing(null); n = now(); assertFalse(n.asks); assertEquals("Getting ready", n.t(Notification.EXTRA_TITLE)); assertEquals(0, n.actions?.size ?: 0)
+    }
+
+    /** Most of the words were written down while the call went on. That says nothing about the notes, which only begin when it is over. */
+    @Test fun afterTheCall() {
+        val s = app.store; val c = s.begin(System.currentTimeMillis() - 600_000, Source.CALL, app = "com.whatsapp", name = "Leo Martin"); for (k in 0..9) { s.add(c.id, Who.THEM, k * 50_000L, k * 50_000L + 40_000); if (k < 9) s.words(s.nextWordless(c.id)!!.id, "We talk about the lease and what it costs. ".repeat(12)) }; s.length(c.id, 600_000)
+        val at = Bench::class.java.getDeclaredMethod("at", Long::class.java, Bench.What::class.java, Float::class.java).apply { isAccessible = true }; fun go(w: Bench.What, x: Float): Float { at.invoke(app.bench, c.id, w, x); Bench::class.java.getDeclaredMethod("tell", Long::class.java, Bench.What::class.java).apply { isAccessible = true }.invoke(app.bench, c.id, w); return app.bench.doing!!.share }
+        Live.call = c.id; assertTrue(go(Bench.What.WORDS, .2f) < .3f); assertTrue(go(Bench.What.WORDS, .9f) > .8f); Live.call = null; val f = go(Bench.What.WORDS, .92f); assertTrue(f < .3f, "at $f with everything still to come"); assertTrue(go(Bench.What.NOTES, 0f) >= f); assertTrue(go(Bench.What.NOTES, .9f) > .8f)
+    }
+
+    /** A change that is told while the next one comes, for as long as you like, is told all the same, and not each one by itself. */
+    @Test fun aStreamOfChanges() {
+        idle(); var told = 0; val w = { told++; Unit }; App.watch(w); try { repeat(100) { App.changed(); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10)) } } finally { App.unwatch(w) }; assertTrue(told in 15..26, "told $told times in a second")
     }
 
     /** Only what runs right now stands beside the clock: neither the question at the start of a call, nor notes that are done. */

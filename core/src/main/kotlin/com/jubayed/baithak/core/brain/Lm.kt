@@ -13,6 +13,8 @@ object Lm {
     @JvmStatic external fun pace(to: DoubleArray)
     @JvmStatic external fun wrong(): String
     @JvmStatic external fun shut()
+    @JvmStatic external fun ease(rests: Int, ms: Int, slow: Boolean)
+    @JvmStatic external fun eased(): Long
 }
 
 /**
@@ -24,7 +26,7 @@ object Lm {
  */
 class LiteLm(private val model: File, private val cache: File, val gpu: Boolean, private val threads: Int, override val context: Int, private val log: (String) -> Unit = {}) : Brain {
     private val out = ByteBuffer.allocateDirect(1 shl 19)
-    private var open = false; private var system: String? = null; private val turns = ArrayList<String>()
+    @Volatile private var halted = false; private var open = false; private var system: String? = null; private val turns = ArrayList<String>()
     /** Tokens read and written by the last answer, and how many a second. */
     class Pace(val read: Int, val reads: Float, val wrote: Int, val writes: Float) { override fun toString() = "read %d at %.0f/s, wrote %d at %.1f/s".format(java.util.Locale.ROOT, read, reads, wrote, writes) }
     var pace: Pace? = null; private set
@@ -48,7 +50,7 @@ class LiteLm(private val model: File, private val cache: File, val gpu: Boolean,
     override fun count(text: String) = text.length / 3
 
     @Synchronized override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean): String {
-        open()
+        open(); halted = false
         // Nothing is read twice where the question goes on from the last one.
         val goesOn = past.isNotEmpty() && this.system == system && turns == past
         val said = if (goesOn || past.isEmpty()) null else z(Json.write(past.mapIndexed { i, t -> mapOf("role" to if (i % 2 == 0) "user" else "assistant", "content" to t) }))
@@ -61,16 +63,23 @@ class LiteLm(private val model: File, private val cache: File, val gpu: Boolean,
                 val whole = if (end < 0) "" else all.copyOf(end).decodeToString(); rest = all.copyOfRange(end + 1, all.size)
                 if (state != 2) for (line in whole.split('\n')) if (line.isNotEmpty()) piece(line)?.let(text::append)
                 if (!stopped && state != 2 && !(onText(text.toString()) && !turning(text))) { stopped = true; Lm.stop() }
-                if (state == 2 && !stopped) { val w = whole; if ("CANCEL" !in w && "Max number of tokens" !in w) { this.system = null; close(); throw IOException("The language model failed: ${w.take(300)}") } }
+                if (state == 2 && !stopped && !halted) { val w = whole; if ("CANCEL" !in w && "Max number of tokens" !in w) { this.system = null; close(); throw IOException("The language model failed: ${w.take(300)}") } }
             }
             if (state != 0 && Lm.look() == l) break
             Thread.sleep(30)
         }
         val v = DoubleArray(4); Lm.pace(v); pace = Pace(v[0].toInt(), v[1].toFloat(), v[2].toInt(), v[3].toFloat()).also { log("$it") }
         // After a stop the engine's memory of the talk is not to be trusted.
-        if (stopped || state != 1) { this.system = null; turns.clear() } else { this.system = system; turns.clear(); turns += past; turns += user; turns += text.toString() }
+        if (stopped || halted || state != 1) { this.system = null; turns.clear() } else { this.system = system; turns.clear(); turns += past; turns += user; turns += text.toString() }
         return text.toString()
     }
+
+    /** From now on the work comes in pieces with rests between them, or stands still, as [e] says. Any thread may say so, at any time. */
+    fun ease(e: com.jubayed.baithak.core.Ease) = Lm.ease(e.rest, e.piece, e.slow)
+    /** Ends the answer that is being written, also one that stands still. */
+    fun halt() { halted = true; Lm.stop() }
+    /** Whether the screen comes first on the graphics chip, as the bridge tells it. */
+    val eased: Long get() = Lm.eased()
 
     /** What a piece of the answer says. */
     private fun piece(line: String): String? {

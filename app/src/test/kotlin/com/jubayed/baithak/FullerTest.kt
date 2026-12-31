@@ -86,7 +86,7 @@ class FullerTest {
 
     /** Someone who has the model of version 2.1 keeps it until the better one is here; then it goes, and the latest calls are told anew. */
     @Test fun better() {
-        val m = app.bench.models; val w = Fuller.was[1]; val old = File(m.root, w.id + "/" + w.file).apply { parentFile.mkdirs() }; Files.createLink(old.toPath(), file!!.toPath()); val id = call("Leo Martin"); app.store.notes(id, app.store.notes(id)!!.copy(by = w.file.removeSuffix(".gguf"))); assertTrue(app.store.notes(id)!!.told)
+        val m = app.bench.models; val w = Fuller.was[1]; val old = File(m.root, w.id + "/" + w.file).apply { parentFile.mkdirs() }; Files.createLink(old.toPath(), file!!.toPath()); val id = call("Leo Martin"); app.store.notes(id, app.store.notes(id)!!.copy(by = w.file.removeSuffix(".gguf"))); plug(true); assertTrue(app.store.notes(id)!!.told)
         assertTrue(m.older && m.canFuller && m.offers); assertEquals(w.title, m.brainName); assertEquals(old, m.brain)
         // A download of the old one that was cut off by the update goes on as one of the new.
         assertEquals(listOf(Fuller.pack), m.packs(w.id)); app.prefs.getting = w.id; Robolectric.buildService(CallService::class.java, Intent(CallService.FETCH)).create().startCommand(0, 1)
@@ -129,7 +129,7 @@ class FullerTest {
 
     /**
      * The bigger model puts misheard names right first, once, and writes from the better words; the smaller one isn't asked. While a call that has its notes waits for
-     * better ones, these stay in sight. And an update writes the latest calls anew, but not those that were written since.
+     * better ones, these stay in sight. Newer notes that nobody asked for come while the phone is on its charger.
      */
     @Test fun mends() {
         val m = app.bench.models; Fuller.pack = kept; val s = app.store; shadowOf(app.getSystemService(android.app.ActivityManager::class.java)).setMemoryInfo(android.app.ActivityManager.MemoryInfo().apply { totalMem = 12L shl 30; availMem = 6L shl 30 })
@@ -140,7 +140,7 @@ class FullerTest {
                 if (held) hold.tryAcquire(20, java.util.concurrent.TimeUnit.SECONDS); val a = if ("wrong words" in user) "cooper netties = Kubernetes\nThursday = Friday" else if (past.isEmpty()) told else "none"; onText(a); return a } }
         app.bench.chip = { f, g, _, _ -> Fake(f, g) }; app.prefs.chip = ""; val small = put(Fuller.pack); val id = call("Leo Martin"); val r = s.rows(id).first { it.text!!.length > 60 }; val was = r.text!!
         s.words(r.id, "We run it on cooper netties now. $was", com.jubayed.baithak.core.speech.WordTimes.write(IntArray(7 + was.split(' ').size) { it * 90 }))
-        fun anew() { app.bench.again(id, words = false); wait("the notes", 60) { s.waiting() == 0 && !app.bench.busy } }
+        fun anew() { val n = asked.size; app.bench.again(id, words = false); wait("the notes", 60) { asked.size > n && s.waiting() == 0 && !app.bench.busy } }
         anew(); assertTrue(asked.isNotEmpty() && asked.none { "wrong words" in it }); assertTrue("cooper netties" in s.rows(id).first { it.id == r.id }.text!!); assertEquals(small.nameWithoutExtension, s.notes(id)!!.by)
         val big = put(Fuller.better); app.bench.rest(); asked.clear(); s.seen(id); held = true; app.bench.again(id, words = false); wait("the first question", 60) { asked.isNotEmpty() }
         val c = s.call(id)!!; assertTrue(c.renewed); assertNull(com.jubayed.baithak.ui.Tell.stage(app, c, app.bench), "it has its notes: nothing says that it waits for them"); println(com.jubayed.baithak.ui.Tell.anew(app, c, app.bench)); assertNotNull(com.jubayed.baithak.ui.Tell.anew(app, c, app.bench)); assertTrue(s.notes(id)!!.told)
@@ -148,9 +148,40 @@ class FullerTest {
         assertTrue("wrong words" in asked[0] && "Kubernetes" !in asked[0]); assertTrue(asked.drop(1).any { "Kubernetes" in it } && asked.drop(1).none { "cooper" in it }, "the notes are written from the better words"); assertTrue(s.rows(id).any { "Thursday" in it.text.orEmpty() }, "what sounds like something else stays")
         val n = s.notes(id)!!; assertEquals(big.nameWithoutExtension, n.by); assertTrue(System.currentTimeMillis() - n.made < 60_000); println(com.jubayed.baithak.ui.Tell.by(app, n, app.bench)); assertNull(com.jubayed.baithak.ui.Tell.anew(app, s.call(id)!!, app.bench)); assertFalse(s.call(id)!!.seen, "newer notes are marked as new"); assertFalse(small.exists(), "the smaller one goes now")
         asked.clear(); anew(); assertTrue(asked.none { "wrong words" in it }, "once is enough")
-        // The update to this version.
-        s.length(id, 200_000); s.notes(id, s.notes(id)!!.copy(made = 0)); app.prefs.ran = 10; asked.clear(); com.jubayed.baithak.work.WorkJob.resume(app); wait("the update taking it up", 20) { s.waiting() > 0 }; app.bench.wake(); wait("the notes", 60) { s.waiting() == 0 && !app.bench.busy }; assertTrue(asked.isNotEmpty() && s.notes(id)!!.made > 0)
-        app.prefs.ran = 10; asked.clear(); com.jubayed.baithak.work.WorkJob.resume(app); Thread.sleep(600); assertEquals(0, s.waiting()); assertTrue(asked.isEmpty()); m.removeBrain(); app.prefs.chip = ""; app.prefs.ran = 0
+        // An update writes nothing anew by itself.
+        app.prefs.ran = 11; asked.clear(); com.jubayed.baithak.work.WorkJob.resume(app); Thread.sleep(600); assertEquals(0, s.waiting()); assertTrue(asked.isEmpty())
+        // Newer notes that nobody asked for wait for the charger, and say so; whoever wants them now can have them.
+        val at = com.jubayed.baithak.ui.Tell; s.stage(id, Stage.NOTES); app.bench.wake(); Thread.sleep(700); assertTrue(asked.isEmpty(), "$asked"); assertEquals("Newer notes come while your phone charges", at.anew(app, s.call(id)!!, app.bench)); assertFalse(app.bench.due)
+        val jobs = app.getSystemService(android.app.job.JobScheduler::class.java); wait("a job for the charger") { jobs.getPendingJob(7) != null }; assertTrue(jobs.getPendingJob(7)!!.isRequireCharging); assertNull(jobs.getPendingJob(5))
+        plug(true); assertTrue(app.bench.due); app.bench.wake(); wait("the notes on the charger", 60) { s.waiting() == 0 && !app.bench.busy }; assertTrue(asked.isNotEmpty()); plug(false); asked.clear(); anew(); assertTrue(asked.isNotEmpty())
+        m.removeBrain(); app.prefs.chip = ""; app.prefs.ran = 0
+    }
+    @Suppress("DEPRECATION") private fun plug(on: Boolean, warm: Int = 300) = app.sendStickyBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(android.os.BatteryManager.EXTRA_PLUGGED, if (on) 1 else 0).putExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, warm).putExtra(android.os.BatteryManager.EXTRA_LEVEL, 80).putExtra(android.os.BatteryManager.EXTRA_SCALE, 100))
+
+    /**
+     * A model that writes for as long as it is let: it is told to rest, more so while the phone gets warm, stands still when it is hot or its owner says so, and goes on
+     * where it was. A call that begins meanwhile ends it at once, and afterwards the notes are written all the same.
+     */
+    @Test fun gently() {
+        val m = app.bench.models; Fuller.pack = kept; val s = app.store; File(m.root, kept.id + "/" + kept.files.single()).apply { parentFile.mkdirs(); writeText("x") }; plug(false)
+        val eases = java.util.concurrent.CopyOnWriteArrayList<com.jubayed.baithak.core.Ease>(); val written = java.util.concurrent.atomic.AtomicInteger(); val begun = java.util.concurrent.atomic.AtomicInteger(); val halts = java.util.concurrent.atomic.AtomicInteger(); val most = java.util.concurrent.atomic.AtomicInteger(Int.MAX_VALUE)
+        class Slow : Chip { override val gpu = true; override val pid = 0; override val pace = LiteLm.Pace(900, 800f, 200, 41f); override val context = 12_288; override val free = true; override fun count(text: String) = text.length / 3; override fun close() = Unit; override fun open() = Unit; @Volatile var now = com.jubayed.baithak.core.Ease(0, 10); @Volatile var over = false
+            override fun ease(e: com.jubayed.baithak.core.Ease) { now = e; eases += e }; override fun halt() { over = true; halts.incrementAndGet() }; override val eased get() = (40L shl 32) or 7
+            override fun answer(system: String, user: String, grammar: String?, maxTokens: Int, past: List<String>, onText: (String) -> Boolean): String {
+                if ("How many books" in user) return "48 books came, and the key is in the blue box by the door."; if ("library open" in user) return "It opens on Friday at 9."; if (past.isNotEmpty()) return "none".also { onText(it) }; over = false; begun.incrementAndGet(); val t = StringBuilder()
+                for (l in told.lines()) { while (now.waits && !over) Thread.sleep(20); if (over) break; Thread.sleep(120); t.appendLine(l); written.incrementAndGet(); while (written.get() >= most.get() && !over) Thread.sleep(20); if (!onText(t.toString())) break }; if (over) onText(t.toString()); return t.toString() } }
+        app.bench.chip = { _, _, _, _ -> Slow() }; app.prefs.chip = ""; val id = call("Leo Martin"); most.set(4); app.bench.again(id, words = false); wait("some lines", 60) { written.get() >= 4 }
+        wait("the first rest", 30) { eases.isNotEmpty() }; assertTrue(eases.last().rest > 0 && !eases.last().waits, "$eases"); val first = eases.last(); plug(false, 390); wait("longer rests", 30) { eases.last().rest > first.rest * 2 }
+        plug(false, 435); wait("a halt for the heat", 30) { eases.last().waits && app.bench.cooling }; assertEquals("The phone is warm, so the notes wait a moment", com.jubayed.baithak.ui.Tell.anew(app, s.call(id)!!, app.bench)); val at = app.bench.doing!!.share
+        plug(false, 330); wait("going on", 30) { !eases.last().waits && !app.bench.cooling }; assertTrue(app.bench.doing!!.share >= at && app.bench.doing!!.share < at + .1f)
+        // The owner wants it quiet.
+        app.bench.held = true; wait("the pause", 30) { eases.last().waits }; assertFalse(app.bench.cooling); assertTrue(com.jubayed.baithak.ui.Tell.anew(app, s.call(id)!!, app.bench)!!.startsWith("Paused at ")); val n = written.get(); most.set(Int.MAX_VALUE); Thread.sleep(600); assertTrue(written.get() <= n + 1, "it goes on in a pause"); assertEquals(1, begun.get())
+        app.bench.held = false; wait("the notes", 60) { s.waiting() == 0 && !app.bench.busy }; assertEquals(1, begun.get(), "nothing is written twice"); assertTrue(s.notes(id)!!.told); assertEquals(40, app.pace.last(com.jubayed.baithak.data.Pace.Of.RESTED)); assertEquals(true, app.pace.first); assertTrue(app.pace.last(com.jubayed.baithak.data.Pace.Of.HEAT)!! >= 330)
+        // A call begins while it stands still.
+        most.set(written.get() + 3); app.bench.again(id, words = false); wait("some lines", 60) { written.get() >= most.get() }; app.bench.held = true; wait("the pause", 30) { eases.last().waits }; val live = s.begin(System.currentTimeMillis(), Source.CALL, app = "com.whatsapp", name = "Leo"); Live.call = live.id; wait("it stepping aside", 30) { halts.get() > 0 && !app.bench.fuller }
+        assertEquals(Stage.NOTES, s.call(id)!!.stage); Live.call = null; s.forget(live.id); most.set(Int.MAX_VALUE); app.bench.held = false; wait("the notes", 60) { s.waiting() == 0 && !app.bench.busy }; assertTrue(s.notes(id)!!.told)
+        // Paused before it has begun: nothing is begun.
+        val b = begun.get(); app.bench.held = true; s.stage(id, Stage.NOTES); app.prefs.tries("now:$id", 1); app.bench.wake(); Thread.sleep(600); assertEquals(b, begun.get()); assertEquals("Paused, so newer notes wait", com.jubayed.baithak.ui.Tell.anew(app, s.call(id)!!, app.bench)); app.bench.held = false; wait("the notes", 60) { s.waiting() == 0 && !app.bench.busy }; m.removeBrain(); app.prefs.chip = ""
     }
 
     /** A graphics chip that reckons wrongly, one that takes its process down, and one that is right: the notes come every time, and the choice is remembered. */
